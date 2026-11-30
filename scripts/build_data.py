@@ -849,7 +849,7 @@ def pro_pool(key):
     pool = []
     for pid, (gs, y, r) in peak.items():
         mpg = r["s"].get("avgMinutes") or 0
-        notable = (career.get(pid, 0) >= (500 if nba else 180) and mpg >= (26 if nba else 24)) or gs >= (14 if nba else 11)
+        notable = (career.get(pid, 0) >= (500 if nba else 280) and mpg >= (26 if nba else 25)) or gs >= (14 if nba else 12)
         if not notable:
             continue
         f = C.features(r["s"])

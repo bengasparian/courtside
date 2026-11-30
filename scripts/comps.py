@@ -204,8 +204,10 @@ def explain(c, comp, cfg):
 
 
 def build(college_rows, pop_c, pool, cfg, heights):
-    """college_rows: [{id, name, teamId, s, f, basis}] ; pool: [{id,name,season,team,ht,wt,grp,f,pct}] -> {teamId: {athleteId: result}}"""
-    out = {}
+    """college_rows: [{id, name, teamId, f, basis_key, basis}] ; pool: [{id,name,season,team,ht,wt,grp,f,pct,prom}]
+    -> {teamId: {athleteId: result}}. Two passes: the second spreads comps out so no single pro becomes the default
+    answer for hundreds of average players, and favors players commentators can name on air."""
+    prepared = []
     for r in college_rows:
         ht, wt, pos = heights.get(r["id"], (None, None, None))
         grp = pos_group(pos or r.get("pos"), ht)
@@ -217,10 +219,23 @@ def build(college_rows, pop_c, pool, cfg, heights):
             if grp == "G" and p["grp"] == "C" or grp == "C" and p["grp"] == "G":
                 continue
             scored.append((distance(c["pct"], p["pct"], ht, p["ht"], wt, p["wt"]), p))
-        # among close matches, prefer players commentators can name on air
         scored.sort(key=lambda x: x[0])
-        near = scored[:12]
-        near.sort(key=lambda x: x[0] + 0.09 * (1 - x[1].get("prom", 0.5)))
+        prepared.append((r, c, scored[:25]))
+    rank = lambda dist, p, hub: dist + 0.14 * (1 - p.get("prom", 0.5)) + hub.get(p["id"], 0.0)
+    hub = {}
+    for _ in range(2):
+        counts = {}
+        for r, c, near in prepared:
+            if near:
+                best = min(near, key=lambda x: rank(x[0], x[1], hub))[1]
+                counts[best["id"]] = counts.get(best["id"], 0) + 1
+        fair = max(8, len(prepared) / max(1, len(pool)) * 2.5)
+        for pid, n in counts.items():
+            if n > fair:
+                hub[pid] = hub.get(pid, 0.0) + 0.035 * math.log2(n / fair)
+    out = {}
+    for r, c, near in prepared:
+        near = sorted(near, key=lambda x: rank(x[0], x[1], hub))
         comps = []
         for dist, p in near[:3]:
             headline, why, diff = explain(c, p, cfg)
