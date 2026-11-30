@@ -9,6 +9,7 @@ Sources (all free): ESPN public site/core APIs, Wikipedia API, Tankathon (mock d
 On3 (industry recruiting rankings + transfer portal), ncaa-api.henrygd.me (NCAA NET rankings).
 """
 import concurrent.futures as cf
+from bisect import bisect_right
 import datetime as dt
 import html as htmllib
 import json
@@ -51,7 +52,7 @@ def fetch(url, kind="json", tries=3, timeout=40):
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers={
-                "User-Agent": UA,
+                "User-Agent": "CourtsideBot/1.0 (https://github.com/bengasparian/courtside; basketball notes site)" if "wikipedia.org" in url else UA,
                 "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.9"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -513,6 +514,10 @@ def nba_cup():
                               "hs": sc(comp["home"]), "as": sc(comp["away"])}
     games = sorted(games.values(), key=lambda g: g["date"])
     group_games = [g for g in games if "Group" in g["note"]]
+    if not groups:  # Wikipedia unavailable: reuse the groups from the last successful build (membership never changes)
+        prev = load("nba/cup.json", {}) or {}
+        if prev.get("season") == year and prev.get("groups"):
+            groups = {g: [r["id"] for r in rows] for g, rows in prev["groups"].items()}
     if not groups:  # fallback: groups are the connected components of the group-play schedule
         adj = {}
         for g in group_games:
@@ -844,13 +849,17 @@ def pro_pool(key):
     pool = []
     for pid, (gs, y, r) in peak.items():
         mpg = r["s"].get("avgMinutes") or 0
-        notable = (career.get(pid, 0) >= (400 if nba else 150) and mpg >= (24 if nba else 22)) or gs >= (15 if nba else 12)
+        notable = (career.get(pid, 0) >= (500 if nba else 180) and mpg >= (26 if nba else 24)) or gs >= (14 if nba else 11)
         if not notable:
             continue
         f = C.features(r["s"])
         if not f:
             continue
-        pool.append({"id": pid, "name": r["name"], "season": season_label(key, y), "team": r["team"], "pos": r["pos"], "f": f, "pct": C.pct_profile(f, pops[y])})
+        pool.append({"id": pid, "name": r["name"], "season": season_label(key, y), "team": r["team"], "pos": r["pos"], "f": f, "pct": C.pct_profile(f, pops[y]),
+                     "gs": gs, "career": career.get(pid, 0)})
+    gss = sorted(p["gs"] for p in pool)
+    for p in pool:  # how recognizable: peak level within the pool + career length
+        p["prom"] = 0.6 * (bisect_right(gss, p["gs"]) / max(1, len(gss))) + 0.4 * min(1.0, p["career"] / (800 if nba else 300))
     # heights/weights (cached; each player looked up once)
     bios = load(f"{key}/bios.json", {}) or {}
     missing = [p["id"] for p in pool if p["id"] not in bios]

@@ -159,9 +159,9 @@ def explain(c, comp, cfg):
     # --- headline: the single most important difference
     mods = []
     if hd <= -3:
-        mods.append((abs(hd) / 3.0 + 0.2, f"a smaller {cname}", f"Smaller: {ht_str(c['ht'])} vs {cname}'s {ht_str(comp['ht'])}."))
+        mods.append((abs(hd) / 3.0 + 0.2, f"a smaller {cname}", f"Smaller frame: {ht_str(c['ht'])} vs {cname}'s {ht_str(comp['ht'])}, with the same style of game."))
     if hd >= 3:
-        mods.append((abs(hd) / 3.0 + 0.2, f"a bigger {cname}", f"Bigger: {ht_str(c['ht'])} vs {cname}'s {ht_str(comp['ht'])}."))
+        mods.append((abs(hd) / 3.0 + 0.2, f"a bigger {cname}", f"Bigger frame: {ht_str(c['ht'])} vs {cname}'s {ht_str(comp['ht'])}, with the same style of game."))
     d = lambda k: cp[k] - pp[k]
     if d("tpa") >= 0.3 and cp["tpp"] >= 0.45:
         mods.append((d("tpa") * 2, f"{cname} with a jumpshot", f"The difference is the jumper: {clast} takes {val_text('tpa', cf, 0, cfg['per_c'])} at {(cf['tpp'] or 0) * 100:.0f}%, vs {val_text('tpa', pf, 0, cfg['per_p'])} for {cname}."))
@@ -195,7 +195,9 @@ def explain(c, comp, cfg):
     shared.sort(key=lambda x: -x[0])
     why = [s for _, s in shared[:3]]
     if c["ht"] and comp["ht"] and abs(hd) <= 2:
-        why.append(f"Similar size: {ht_str(c['ht'])}{', ' + str(c['wt']) + ' lbs' if c.get('wt') else ''} vs {ht_str(comp['ht'])}{', ' + str(comp['wt']) + ' lbs' if comp.get('wt') else ''}.")
+        cw, pw = c.get("wt"), comp.get("wt")
+        size = lambda h, w: ht_str(h) + (f", {int(w)} lbs" if w and cw and pw else "")
+        why.append(f"Similar size: {size(c['ht'], cw)} vs {size(comp['ht'], pw)}.")
     if not why:
         why.append(f"Closest overall statistical profile among {cfg['pool_desc']}.")
     return headline, why, diff
@@ -215,11 +217,14 @@ def build(college_rows, pop_c, pool, cfg, heights):
             if grp == "G" and p["grp"] == "C" or grp == "C" and p["grp"] == "G":
                 continue
             scored.append((distance(c["pct"], p["pct"], ht, p["ht"], wt, p["wt"]), p))
+        # among close matches, prefer players commentators can name on air
         scored.sort(key=lambda x: x[0])
+        near = scored[:12]
+        near.sort(key=lambda x: x[0] + 0.09 * (1 - x[1].get("prom", 0.5)))
         comps = []
-        for dist, p in scored[:3]:
+        for dist, p in near[:3]:
             headline, why, diff = explain(c, p, cfg)
-            comps.append({"id": p["id"], "name": p["name"], "season": p["season"], "team": p["team"], "ht": ht_str(p["ht"]), "wt": p["wt"],
+            comps.append({"id": p["id"], "name": p["name"], "season": p["season"], "team": p["team"], "ht": ht_str(p["ht"]), "wt": int(p["wt"]) if p.get("wt") else None,
                           "sim": max(1, min(99, int(round(100 - dist * 160)))), "headline": headline, "why": why, "diff": diff})
         out.setdefault(r["teamId"], {})[r["id"]] = {"basis": r["basis"], "low": r.get("low", False), "comps": comps}
     return out
