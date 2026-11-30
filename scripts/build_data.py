@@ -20,6 +20,9 @@ import traceback
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import comps as C  # noqa: E402
+
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 FORCE = "--force" in sys.argv
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
@@ -778,6 +781,163 @@ def news_digest():
         save(f"{key}/news.json", arts)
 
 
+# ---------------------------------------------------------------------------------------------- pro comparisons
+BYATH = "https://site.web.api.espn.com/apis/common/v3/sports/basketball"
+PRO_FIRST = {"nba": 1997, "wnba": 2000}
+
+
+def byathlete_all(lg, season, size=500):
+    first = fetch(f"{BYATH}/{lg}/statistics/byathlete?limit={size}&season={season}&seasontype=2")
+    pages = (first.get("pagination") or {}).get("pages", 1)
+    rows = C.parse_byathlete(first)
+    more = pmap(lambda pg: fetch(f"{BYATH}/{lg}/statistics/byathlete?limit={size}&season={season}&seasontype=2&page={pg}"), list(range(2, pages + 1)), workers=4)
+    for pg in sorted(more):
+        rows += C.parse_byathlete(more[pg] or {})
+    return rows
+
+
+KEEP = ["gamesPlayed", "avgMinutes", "avgPoints", "avgFieldGoalsMade", "avgFieldGoalsAttempted", "avgThreePointFieldGoalsMade", "avgThreePointFieldGoalsAttempted",
+        "avgFreeThrowsMade", "avgFreeThrowsAttempted", "avgRebounds", "avgAssists", "avgSteals", "avgBlocks", "avgTurnovers", "avgFouls",
+        "fieldGoalPct", "threePointFieldGoalPct", "freeThrowPct"]
+
+
+def trim(rows):
+    return [{"id": r["id"], "name": r["name"], "pos": r["pos"], "team": r["team"], "teamId": r["teamId"], "s": {k: r["s"].get(k) for k in KEEP}} for r in rows]
+
+
+def pro_seasons(key):
+    """Every pro season since 1996-97 (NBA) / 2000 (WNBA): historical seasons are fetched once, recent ones refreshed."""
+    cur = int(SEASONS[key]["year"])
+    data = load(f"{key}/pro_seasons.json", {}) or {}
+    todo = [y for y in range(PRO_FIRST[key], cur + 1) if str(y) not in data or y >= cur - 1]
+    got = pmap(lambda y: byathlete_all(LG[key], y, 1000), todo, workers=4)
+    for y, rows in got.items():
+        if rows:
+            data[str(y)] = trim(rows)
+    if len(data) < 5:
+        raise RuntimeError("too few pro seasons")
+    save(f"{key}/pro_seasons.json", data)
+
+
+def season_label(key, y):
+    y = int(y)
+    return str(y) if key == "wnba" else f"{y - 1}-{str(y)[2:]}"
+
+
+def pro_pool(key):
+    """Recognizable pros at their peak season, with percentiles against that season's league."""
+    data = load(f"{key}/pro_seasons.json", {}) or {}
+    nba = key == "nba"
+    career, peak = {}, {}
+    pops = {}
+    for y, rows in data.items():
+        qual = [r for r in rows if (r["s"].get("gamesPlayed") or 0) >= (20 if nba else 10) and (r["s"].get("avgMinutes") or 0) >= 12]
+        feats = [C.features(r["s"]) for r in qual]
+        pops[y] = C.Pop([f for f in feats if f])
+        for r in rows:
+            gp = r["s"].get("gamesPlayed") or 0
+            career[r["id"]] = career.get(r["id"], 0) + gp
+            if gp >= (40 if nba else 20) and (r["s"].get("avgMinutes") or 0) >= 20:
+                gs = C.gamescore(r["s"])
+                if r["id"] not in peak or gs > peak[r["id"]][0]:
+                    peak[r["id"]] = (gs, y, r)
+    pool = []
+    for pid, (gs, y, r) in peak.items():
+        mpg = r["s"].get("avgMinutes") or 0
+        notable = (career.get(pid, 0) >= (400 if nba else 150) and mpg >= (24 if nba else 22)) or gs >= (15 if nba else 12)
+        if not notable:
+            continue
+        f = C.features(r["s"])
+        if not f:
+            continue
+        pool.append({"id": pid, "name": r["name"], "season": season_label(key, y), "team": r["team"], "pos": r["pos"], "f": f, "pct": C.pct_profile(f, pops[y])})
+    # heights/weights (cached; each player looked up once)
+    bios = load(f"{key}/bios.json", {}) or {}
+    missing = [p["id"] for p in pool if p["id"] not in bios]
+
+    def bio(pid):
+        a = fetch(f"{CORE}/{LG[key]}/athletes/{pid}", tries=2)
+        return [a.get("height"), a.get("weight"), (a.get("position") or {}).get("abbreviation")]
+    got = pmap(bio, missing, workers=10)
+    for pid, b in got.items():
+        if b:
+            bios[pid] = b
+    save(f"{key}/bios.json", bios)
+    for p in pool:
+        b = bios.get(p["id"]) or [None, None, None]
+        p["ht"], p["wt"] = C.parse_height(b[0]), b[1]
+        p["grp"] = C.pos_group(b[2] or p["pos"], p["ht"])
+    return pool
+
+
+def college_comps(key):
+    """Comparisons + national leaders for every college player (written per team so pages load only what they need)."""
+    pro = "wnba" if key == "wcbb" else "nba"
+    if due(f"{pro}_seasons", 20):
+        run(f"{pro}_seasons", 20, lambda: pro_seasons(pro))
+    pool = pro_pool(pro)
+    if len(pool) < 50:
+        raise RuntimeError(f"pool too small {len(pool)}")
+    year = int(SEASONS[key]["year"])
+    cur, prev = byathlete_all(LG[key], year), byathlete_all(LG[key], year - 1)
+    if len(cur) < 500:
+        raise RuntimeError(f"too few college rows {len(cur)}")
+    # rosters: heights, weights, positions and each player's current team
+    teams = [t["id"] for t in load(f"{key}/teams.json", [])]
+    ros = pmap(lambda tid: fetch(f"{SITE}/{LG[key]}/teams/{tid}/roster"), teams, workers=10)
+    heights, team_of = {}, {}
+    for tid, js in ros.items():
+        for a in (js or {}).get("athletes", []) or []:
+            for x in (a.get("items") or [a]):
+                heights[str(x.get("id"))] = (C.parse_height(x.get("height")), x.get("weight"), (x.get("position") or {}).get("abbreviation"))
+                team_of[str(x.get("id"))] = tid
+    gp = lambda r: r["s"].get("gamesPlayed") or 0
+    mp = lambda r: r["s"].get("avgMinutes") or 0
+    pops = {"cur": C.Pop([f for f in (C.features(r["s"]) for r in cur if gp(r) >= 3 and mp(r) >= 10) if f]),
+            "prev": C.Pop([f for f in (C.features(r["s"]) for r in prev if gp(r) >= 10 and mp(r) >= 10) if f])}
+    cmap, pmap_ = {r["id"]: r for r in cur}, {r["id"]: r for r in prev}
+    rows = []
+    for aid, tid in team_of.items():
+        c, p = cmap.get(aid), pmap_.get(aid)
+        pick = None
+        if c and gp(c) >= 8 and mp(c) >= 10:
+            pick = (c, "cur", f"{season_label('nba', year)} season, {gp(c)} games", False)
+        elif p and gp(p) >= 10 and mp(p) >= 10:
+            pick = (p, "prev", f"{season_label('nba', year - 1)} season ({gp(p)} games{' at ' + p['team'] if p.get('teamId') and p['teamId'] != tid and p.get('team') else ''}); this season's sample is still small", False)
+        elif c and gp(c) >= 3 and mp(c) >= 8:
+            pick = (c, "cur", f"{season_label('nba', year)} season, only {gp(c)} games so far", True)
+        if not pick:
+            continue
+        r, bk, basis, low = pick
+        f = C.features(r["s"])
+        if not f:
+            continue
+        rows.append({"id": aid, "name": r["name"], "pos": r["pos"], "teamId": tid, "f": f, "basis_key": bk, "basis": basis, "low": low})
+    women = key == "wcbb"
+    cfg = {"per_c": 40, "per_p": 36, "c_scope": "women's D-I" if women else "D-I", "p_scope": "the WNBA" if women else "the NBA",
+           "pool_desc": "WNBA players since 2000" if women else "NBA players since 1996-97"}
+    res = C.build(rows, pops, pool, cfg, heights)
+    for tid, players in res.items():
+        save(f"{key}/comps/{tid}.json", {"pool": cfg["pool_desc"], "players": players})
+    # national leaders from the same data (qualified: enough games and minutes)
+    gps = sorted(gp(r) for r in cur if gp(r))
+    need = max(3, int(gps[int(len(gps) * 0.9)] * 0.6)) if gps else 3
+    q = [r for r in cur if gp(r) >= need and mp(r) >= 15]
+    tmap = {t["id"]: t for t in load(f"{key}/teams.json", [])}
+    cats = {}
+    defs = [("pointsPerGame", "Points per game", "avgPoints", None), ("reboundsPerGame", "Rebounds per game", "avgRebounds", None),
+            ("assistsPerGame", "Assists per game", "avgAssists", None), ("stealsPerGame", "Steals per game", "avgSteals", None),
+            ("blocksPerGame", "Blocks per game", "avgBlocks", None), ("3PointsMadePerGame", "3-pointers made per game", "avgThreePointFieldGoalsMade", None),
+            ("fieldGoalPercentage", "Field goal % (5+ FGA/g)", "fieldGoalPct", ("avgFieldGoalsAttempted", 5)), ("3PointPct", "3-point % (2.5+ 3PA/g)", "threePointFieldGoalPct", ("avgThreePointFieldGoalsAttempted", 2.5)),
+            ("FreeThrowPct", "Free throw % (2.5+ FTA/g)", "freeThrowPct", ("avgFreeThrowsAttempted", 2.5))]
+    for k, label, stat, minimum in defs:
+        lst = [r for r in q if r["s"].get(stat) is not None and (not minimum or (r["s"].get(minimum[0]) or 0) >= minimum[1])]
+        lst.sort(key=lambda r: -(r["s"].get(stat) or 0))
+        cats[k] = {"label": label, "leaders": [{"id": r["id"], "name": r["name"], "teamId": team_of.get(r["id"], r["teamId"]), "team": (tmap.get(team_of.get(r["id"], r["teamId"])) or {}).get("abbr"),
+                                                "v": f"{(r['s'].get(stat) or 0):.1f}", "rank": i} for i, r in enumerate(lst[:15], 1)]}
+    save(f"{key}/leaders.json", {"categories": cats, "qualified": f"{need}+ games, 15+ minutes per game"})
+
+
 # ------------------------------------------------------------------------------------------------------------- main
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -805,6 +965,8 @@ def main():
     run("recruits", 70, lambda: recruits("cbb"))
     run("wcbb_portal", 23, lambda: portal("wcbb"))
     run("wcbb_recruits", 70, lambda: recruits("wcbb"))
+    run("cbb_comps", 6, lambda: college_comps("cbb"))
+    run("wcbb_comps", 6, lambda: college_comps("wcbb"))
     run("news", 1, news_digest)
     META["built"] = NOW.isoformat()
     save("meta.json", META)

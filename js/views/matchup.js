@@ -1,21 +1,21 @@
 // Matchup prep (two teams) and single-team pages.
-import { L, isPro, isCollege } from '../league.js?v=65d43e4ab4';
-import { esc, f1, pct, ordinal, signed, logoFor, fmtDate, fmtTime, num, stars } from '../util.js?v=65d43e4ab4';
-import { espn, safe } from '../api.js?v=65d43e4ab4';
-import { state, teams, paint, myNotes, seasonYear, favs, recents, toast, sayName } from '../ctx.js?v=65d43e4ab4';
-import { teamData, roster, history, teamWiki, scheduleFacts, coachProfile, lastMeeting } from '../teamdata.js?v=65d43e4ab4';
-import { teamStyle, playStyle, roleNotes, factNotes, GLOSSARY } from '../notes.js?v=65d43e4ab4';
-import { kpi, q, newsList, rankCls } from './common.js?v=65d43e4ab4';
-import { cardHTML, bodyHTML, headerLine, wireCards } from './players.js?v=65d43e4ab4';
-import { onLeave } from '../app.js?v=65d43e4ab4';
-import { gamedayTab } from './gameday.js?v=65d43e4ab4';
+import { L, isPro, isCollege } from '../league.js?v=e9b657e434';
+import { esc, f1, pct, ordinal, signed, logoFor, fmtDate, fmtTime, num, stars } from '../util.js?v=e9b657e434';
+import { espn, safe } from '../api.js?v=e9b657e434';
+import { state, teams, paint, myNotes, seasonYear, favs, recents, toast, sayName } from '../ctx.js?v=e9b657e434';
+import { teamData, roster, history, teamWiki, scheduleFacts, coachProfile, lastMeeting } from '../teamdata.js?v=e9b657e434';
+import { teamStyle, playStyle, roleNotes, factNotes, GLOSSARY } from '../notes.js?v=e9b657e434';
+import { kpi, q, newsList, rankCls } from './common.js?v=e9b657e434';
+import { cardHTML, bodyHTML, headerLine, wireCards } from './players.js?v=e9b657e434';
+import { onLeave } from '../app.js?v=e9b657e434';
+import { gamedayTab } from './gameday.js?v=e9b657e434';
 
 // ------------------------------------------------------------------------------------------------ single team page
 export async function renderTeam(app, lg, id, params) {
   const T = await teams(lg);
   state._teamsById = state._teamsById || {}; state._teamsById[lg] = T.byId;
   const team = T.byId[id];
-  if (!team) { app.innerHTML = '<div class="err">Team not found.</div>'; return; }
+  if (!team) { app.innerHTML = `<div class="err">This team isn't in ESPN's current ${esc(L(lg).name)} list (it may have relocated, rebranded or left the league). <a class="link" href="#/${lg}">Pick a team</a></div>`; return; }
   paint(document.documentElement, team);
   const tab = params.get('tab') || 'team';
   app.innerHTML = `${teamHeader(team, lg)}
@@ -41,7 +41,7 @@ export async function render(app, lg, aId, bId, tab) {
   const T = await teams(lg);
   state._teamsById = state._teamsById || {}; state._teamsById[lg] = T.byId;
   const A = T.byId[aId], B = T.byId[bId];
-  if (!A || !B) { app.innerHTML = '<div class="err">One of these teams could not be found.</div>'; return; }
+  if (!A || !B) { app.innerHTML = `<div class="err">One of these teams isn't in ESPN's current ${esc(L(lg).name)} list (it may have relocated or rebranded). <a class="link" href="#/${lg}">Pick teams</a></div>`; return; }
   const root = document.documentElement;
   recents.add(lg, A.id, B.id);
   paint(root, A, 'a'); paint(root, B, 'b');
@@ -496,7 +496,7 @@ function boardTab(body, A, B, lg) {
           const bits = [p.posName || p.pos, p.ht, isCollege(lg) ? p.exp : (p.expStr || p.exp), p.recruit?.hs || p.wiki?.hs || '', isPro(lg) ? (p.college || '') : (p.birthPlace || '')].filter(Boolean);
           const ps = playStyle(p, lg).filter(x => !x.startsWith('('));
           const note = [ps[0], ps[1], factNotes(p, ros.players, lg, { wiki: p.wiki })[0], roleNotes(p, ros.players, lg)[0]].filter(Boolean).slice(0, 2).join(' ');
-          const extra = [p.injury ? `⚕ ${p.injury}` : '', p.recruit?.stars ? `${stars(p.recruit.stars)} #${p.recruit.rank || '–'} (${p.recruit.cls})` : '', (p.portal?.[0]?.from || p.transferFrom) ? `Transfer: ${p.portal?.[0]?.from || p.transferFrom}` : '', p.mock ? `Mock #${p.mock.pick}` : ''].filter(Boolean).join(' · ');
+          const extra = [p.injury ? `⚕ ${p.injury}` : '', p.recruit?.stars ? `${stars(p.recruit.stars)} #${p.recruit.rank || '–'} (${p.recruit.cls})` : '', (p.portal?.[0]?.from || p.transferFrom) ? `Transfer: ${p.portal?.[0]?.from || p.transferFrom}` : '', p.mock ? `Mock #${p.mock.pick}` : '', p.comp?.comps?.[0] ? `Comp: ${p.comp.comps[0].headline}` : ''].filter(Boolean).join(' · ');
           const my = myNotes.get(`${lg}:${p.id}`);
           const say = sayName(p, lg);
           return `<div class="pl"><div class="n">${esc(p.jersey ?? '')}</div><div><div class="nm">${esc(p.name)}${say ? ` <span class="gd-say">🔊 ${esc(say)}</span>` : ''} <span class="mut" style="font-weight:500">${esc(bits.join(' · '))}</span></div><div class="ln">${esc(line)}${extra ? ' · ' + esc(extra) : ''}</div></div><div class="nt">${esc(note)}${my ? ` <b>✎ ${esc(my)}</b>` : ''}</div></div>`;

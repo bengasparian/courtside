@@ -1,10 +1,10 @@
 // Loads and caches everything about one team (used by team pages, matchups and the spotting board).
-import { L, isPro, isCollege } from './league.js?v=65d43e4ab4';
-import { espn, repo, safe } from './api.js?v=65d43e4ab4';
-import { seasonYear } from './ctx.js?v=65d43e4ab4';
-import { loadRoster } from './views/players.js?v=65d43e4ab4';
-import { wikiTeam, wikiCoach, parseAthleteStats } from './notes.js?v=65d43e4ab4';
-import { num, normName } from './util.js?v=65d43e4ab4';
+import { L, isPro, isCollege } from './league.js?v=e9b657e434';
+import { espn, repo, safe } from './api.js?v=e9b657e434';
+import { seasonYear } from './ctx.js?v=e9b657e434';
+import { loadRoster } from './views/players.js?v=e9b657e434';
+import { wikiTeam, wikiCoach, parseAthleteStats } from './notes.js?v=e9b657e434';
+import { num, normName } from './util.js?v=e9b657e434';
 
 const rosterStore = new Map();
 /** Roster with progressive player enrichment. subscribe(fn) gets called on every update. */

@@ -1,10 +1,10 @@
 // Player notes: load every player on a roster (progressively) and render full commentator cards.
-import { L, isPro, isCollege, draftLeague } from '../league.js?v=65d43e4ab4';
-import { esc, f1, pct, ordinal, num, stars, normName, logoFor } from '../util.js?v=65d43e4ab4';
-import { espn, repo, safe } from '../api.js?v=65d43e4ab4';
-import { state, myNotes, teams, seasonYear, paint, sayName } from '../ctx.js?v=65d43e4ab4';
-import { parseAthleteStats, currentSeason, advanced, playStyle, roleNotes, factNotes, parseGamelog, wikiPlayer, teamTotals, tsTier, usgTier, GLOSSARY } from '../notes.js?v=65d43e4ab4';
-import { q } from './common.js?v=65d43e4ab4';
+import { L, isPro, isCollege, draftLeague } from '../league.js?v=e9b657e434';
+import { esc, f1, pct, ordinal, num, stars, normName, logoFor } from '../util.js?v=e9b657e434';
+import { espn, repo, safe } from '../api.js?v=e9b657e434';
+import { state, myNotes, teams, seasonYear, paint, sayName } from '../ctx.js?v=e9b657e434';
+import { parseAthleteStats, currentSeason, advanced, playStyle, roleNotes, factNotes, parseGamelog, wikiPlayer, teamTotals, tsTier, usgTier, GLOSSARY } from '../notes.js?v=e9b657e434';
+import { q } from './common.js?v=e9b657e434';
 
 window.__csPlayers = window.__csPlayers || [];
 
@@ -42,9 +42,11 @@ function fromRoster(a, team, lg) {
 
 /** Load roster + all per-player details. onUpdate(player) fires as each piece arrives. */
 export async function loadRoster(lg, team, { onUpdate, onRoster } = {}) {
-  const [ros, tsJs, year, X] = await Promise.all([espn.roster(lg, team.id), safe(espn.teamStats(lg, team.id), null), seasonYear(lg), extras(lg)]);
+  const [ros, tsJs, year, X, CP] = await Promise.all([espn.roster(lg, team.id), safe(espn.teamStats(lg, team.id), null), seasonYear(lg), extras(lg),
+    isCollege(lg) ? safe(repo(`${lg}/comps/${team.id}.json`, 3600), null) : null]);
   const tm = teamTotals(tsJs, L(lg).mins);
   const players = (ros.athletes || []).flatMap(g => (g.items ? g.items : [g])).map(a => fromRoster(a, team, lg));
+  if (CP?.players) for (const p of players) if (CP.players[p.id]) { p.comp = CP.players[p.id]; p.compPool = CP.pool; }
   const coach = (ros.coach || [])[0];
   players.forEach(p => {
     window.__csPlayers = window.__csPlayers.filter(x => x.id !== p.id);
@@ -157,6 +159,7 @@ function tags(p, lg) {
     const tr = p.portal?.[0];
     if (tr?.from) t.push(`<span class="chip">↪ Transfer from ${esc(tr.from)}</span>`);
     else if (p.transferFrom) t.push(`<span class="chip">↪ Transfer from ${esc(p.transferFrom)}</span>`);
+    if (p.comp?.comps?.[0]) t.push(`<span class="chip" title="Pro comparison">≈ ${esc(p.comp.comps[0].headline)}</span>`);
     if (p.mock) t.push(`<span class="chip green">Mock draft: #${p.mock.pick}${p.mock.team ? ' (' + esc(p.mock.team) + ')' : ''}</span>`);
     else if (p.board) t.push(`<span class="chip green">Big board #${p.board.pick}</span>`);
   }
@@ -263,6 +266,25 @@ function newsHTML(p) {
   return out.join('') || `<div class="small mut">${p.loaded.ov ? 'No recent news.' : 'Loading…'}</div>`;
 }
 
+/** Pro comparison block (college players). */
+export function compHTML(p, lg, { compact = false } = {}) {
+  const c = p.comp;
+  if (!c?.comps?.length) return compact ? '' : `<div class="small mut">${isCollege(lg) ? 'Not enough minutes yet for a comparison.' : ''}</div>`;
+  const top = c.comps[0];
+  const pro = L(lg).women ? 'wnba' : 'nba';
+  const img = `https://a.espncdn.com/i/headshots/${pro}/players/full/${top.id}.png`;
+  const others = c.comps.slice(1).map(o => `<b>${esc(o.name)}</b> <span class="mut">(${esc(o.season)} ${esc(o.team || '')}, ${o.sim}% match)</span>`).join(' · ');
+  return `<div class="comp">
+    <div class="comp-h"><img src="${esc(img)}" alt="" loading="lazy" onerror="this.style.display='none'"><div>
+      <div class="comp-l">Plays like <b>${esc(top.headline)}</b></div>
+      <div class="small mut">${esc(top.name)}: ${esc(top.season)} ${esc(top.team || '')}${top.ht ? ' · ' + esc(top.ht) : ''}${top.wt ? ', ' + esc(top.wt) + ' lbs' : ''} · <b>${top.sim}% match</b></div></div></div>
+    <ul class="notes small">${top.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+    ${top.diff ? `<div class="small"><b>Key difference:</b> ${esc(top.diff)}</div>` : ''}
+    ${!compact && others ? `<div class="small" style="margin-top:6px"><span class="mut">Also resembles:</span> ${others}</div>` : ''}
+    ${!compact ? `<div class="src">Based on ${esc(c.basis)}${c.low ? ' (small sample: may change)' : ''}. Matches playing style and size against ${esc(p.compPool || 'pro players')}, each at their peak season. It describes how the player plays, not how good they'll be as a pro.</div>` : ''}
+  </div>`;
+}
+
 export function bodyHTML(p, lg, roster) {
   const style = playStyle(p, lg);
   const role = roleNotes(p, roster, lg);
@@ -273,6 +295,7 @@ export function bodyHTML(p, lg, roster) {
     <section><h4 class="h3">Advanced stats (hover ? for meaning)</h4>${advHTML(p, lg)}</section>
     <section><h4 class="h3">Play style</h4>${style.length ? `<ul class="notes">${style.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Not enough minutes for a profile yet.</div>'}
       ${p.outlook ? `<div class="small" style="margin-top:8px"><span class="mut">Outlook (RotoWire):</span> ${esc(p.outlook)}</div>` : ''}</section>
+    ${isCollege(lg) ? `<section><h4 class="h3">Pro comparison</h4>${compHTML(p, lg)}</section>` : ''}
     <section><h4 class="h3">Role on the team</h4><ul class="notes">${role.map(s => `<li>${esc(s)}</li>`).join('')}</ul></section>
     <section><h4 class="h3">Background &amp; history</h4>${backgroundHTML(p, lg)}</section>
     <section><h4 class="h3">Talking points</h4>${facts.length ? `<ul class="notes">${facts.slice(0, 14).map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : `<div class="small mut">${p.loaded.gl ? 'Nothing notable yet.' : 'Loading…'}</div>`}</section>

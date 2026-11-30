@@ -1,10 +1,10 @@
 // Live box score / game preview.
-import { L } from '../league.js?v=65d43e4ab4';
-import { esc, logoFor, fmtDate, fmtTime, sparkline, num } from '../util.js?v=65d43e4ab4';
-import { espn, safe } from '../api.js?v=65d43e4ab4';
-import { state, teams, paint } from '../ctx.js?v=65d43e4ab4';
-import { onLeave } from '../app.js?v=65d43e4ab4';
-import { newsList } from './common.js?v=65d43e4ab4';
+import { L } from '../league.js?v=e9b657e434';
+import { esc, logoFor, fmtDate, fmtTime, sparkline, num } from '../util.js?v=e9b657e434';
+import { espn, safe } from '../api.js?v=e9b657e434';
+import { state, teams, paint } from '../ctx.js?v=e9b657e434';
+import { onLeave } from '../app.js?v=e9b657e434';
+import { newsList } from './common.js?v=e9b657e434';
 
 export async function render(app, lg, id) {
   const T = await teams(lg);

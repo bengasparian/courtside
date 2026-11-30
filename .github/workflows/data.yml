@@ -1,13 +1,14 @@
 name: Courtside data
 
-# Keeps the site's data fresh with no manual work. Every 2 hours it rebuilds the league-wide data the site can't read
+# Keeps the site's data fresh with no manual work. Runs hourly (GitHub often skips scheduled runs when busy, so hourly
+# keeps refreshes close to every 2 hours in practice) and rebuilds the league-wide data the site can't read
 # straight from the browser (team ranks, power rankings, NBA Cup groups, BPI, conference standings, NET, draft boards,
 # recruiting rankings, transfer portal) and publishes it to the `data` branch. Each source has its own refresh interval
 # inside scripts/build_data.py, and a failing source keeps its last good file.
 # Live scores, rosters, player stats and news are read by the site directly from ESPN in real time.
 on:
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 * * * *"
   push:
     branches: [main]
     paths: ["scripts/**", ".github/workflows/data.yml"]
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   data:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
         with:

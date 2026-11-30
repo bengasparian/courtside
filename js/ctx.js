@@ -1,6 +1,6 @@
 // Shared app state + team directory.
-import { repo, espn, safe } from './api.js?v=65d43e4ab4';
-import { teamAccent, teamBand, onColor } from './util.js?v=65d43e4ab4';
+import { repo, espn, safe } from './api.js?v=e9b657e434';
+import { teamAccent, teamBand, onColor } from './util.js?v=e9b657e434';
 
 export const state = {
   lg: (() => { try { return localStorage.getItem('cs-lg') || 'nba'; } catch { return 'nba'; } })(),

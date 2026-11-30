@@ -2,16 +2,16 @@
 // Sticky score bar (bonus / fouls / timeouts / last play), live panel (play-by-play, alerts, game flow),
 // pregame notes (storylines, edges, projection, last meeting), and both rosters side by side with the best note,
 // tonight's line, pronunciation, coach and roster changes. Quick notes open in place; the full card slides out.
-import { L, L as LG_, isPro, isCollege } from '../league.js?v=65d43e4ab4';
-import { esc, f1, pct, ordinal, signed, stars, fmtTime, fmtDate } from '../util.js?v=65d43e4ab4';
-import { espn, safe } from '../api.js?v=65d43e4ab4';
-import { state, myNotes, teams, pron, sayName } from '../ctx.js?v=65d43e4ab4';
-import { teamData, roster, coachProfile, lastMeeting, rosterChanges } from '../teamdata.js?v=65d43e4ab4';
-import { playStyle, roleNotes, factNotes, teamStyle } from '../notes.js?v=65d43e4ab4';
-import { q } from './common.js?v=65d43e4ab4';
-import { bodyHTML } from './players.js?v=65d43e4ab4';
-import { storylines } from './matchup.js?v=65d43e4ab4';
-import { onLeave, setKeys } from '../app.js?v=65d43e4ab4';
+import { L, L as LG_, isPro, isCollege } from '../league.js?v=e9b657e434';
+import { esc, f1, pct, ordinal, signed, stars, fmtTime, fmtDate } from '../util.js?v=e9b657e434';
+import { espn, safe } from '../api.js?v=e9b657e434';
+import { state, myNotes, teams, pron, sayName } from '../ctx.js?v=e9b657e434';
+import { teamData, roster, coachProfile, lastMeeting, rosterChanges } from '../teamdata.js?v=e9b657e434';
+import { playStyle, roleNotes, factNotes, teamStyle } from '../notes.js?v=e9b657e434';
+import { q } from './common.js?v=e9b657e434';
+import { bodyHTML, compHTML } from './players.js?v=e9b657e434';
+import { storylines } from './matchup.js?v=e9b657e434';
+import { onLeave, setKeys } from '../app.js?v=e9b657e434';
 
 const pref = {
   get(k, d) { try { return localStorage.getItem('cs-gd-' + k) ?? d; } catch { return d; } },
@@ -216,7 +216,7 @@ export async function gamedayTab(body, A, B, lg) {
       <div><div class="h3">Style &amp; role</div><ul class="notes small">${[...style, ...role].map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Not enough minutes yet.</li>'}</ul>
         ${adv ? `<div class="small mut" style="margin-top:4px">${adv}</div>` : ''}${car ? `<div class="small mut">${car}</div>` : ''}</div>
       <div><div class="h3">Talking points</div><ul class="notes small">${facts.map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Loading…</li>'}</ul></div>
-      <div><div class="h3">Background</div><div class="small">${bg.map(esc).join('<br>') || '<span class="mut">Loading…</span>'}</div>
+      <div>${isCollege(lg) && p.comp?.comps?.length ? `<div class="h3">Pro comparison</div>${compHTML(p, lg, { compact: true })}<div style="height:8px"></div>` : ''}<div class="h3">Background</div><div class="small">${bg.map(esc).join('<br>') || '<span class="mut">Loading…</span>'}</div>
         ${last ? `<div class="h3" style="margin-top:8px">Last 5 (pts/reb/ast)</div><div class="small">${last}</div>` : ''}
         ${p.rotowire?.headline ? `<div class="h3" style="margin-top:8px">Latest</div><div class="small">${esc(p.rotowire.headline)}</div>` : ''}
         <label class="small mut" style="display:block;margin-top:8px">🔊 Pronunciation${p.wiki?.pron ? ` <span class="tiny">(Wikipedia: ${esc(p.wiki.pron)})</span>` : ''}<input class="gd-pron" data-pron="${p.id}" value="${esc(pron.get(lg, p.id))}" placeholder="${esc(p.wiki?.pron || 'e.g. YAN-iss')}"></label>
@@ -232,6 +232,7 @@ export async function gamedayTab(body, A, B, lg) {
     if (p.injShort) tags.push(`<span class="chip red">${esc(p.injShort)}</span>`);
     if (isCollege(lg) && p.recruit?.stars >= 4) tags.push(`<span class="chip amber">${p.recruit.stars}★${p.recruit.rank ? ' #' + p.recruit.rank : ''}</span>`);
     if (isCollege(lg) && (p.portal?.[0]?.from || p.transferFrom)) tags.push(`<span class="chip">↪ ${esc(p.portal?.[0]?.from || p.transferFrom)}</span>`);
+    if (p.comp?.comps?.[0]) tags.push(`<span class="chip" title="Pro comparison: ${esc(p.comp.comps[0].why[0] || '')}">≈ ${esc(p.comp.comps[0].headline)}</span>`);
     if (p.mock) tags.push(`<span class="chip green">Mock #${p.mock.pick}</span>`);
     if (isPro(lg) && p.expYears === 0) tags.push('<span class="chip amber">Rookie</span>');
     const say = sayName(p, lg);

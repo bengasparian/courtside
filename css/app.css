@@ -389,3 +389,13 @@ kbd { display: inline-block; min-width: 22px; text-align: center; padding: 2px 7
 .gd-tsit span { background: rgba(255,255,255,.2); border-radius: 6px; padding: 1px 6px; }
 .gd-row.sel { box-shadow: inset 4px 0 0 var(--acc); background: var(--hover); }
 input.gd-pron { display: block; width: 100%; margin-top: 3px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--txt); font: inherit; font-size: 12.5px; }
+
+/* ---------- pro comparisons */
+.comp { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel2); }
+.comp-h { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+.comp-h img { width: 64px; height: 47px; object-fit: cover; object-position: top; border-radius: 8px; background: var(--chip); flex: none; }
+.comp-l { font: 700 18px/1.15 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.comp-l b { color: var(--acc); }
+.gd-quick .comp { padding: 8px 10px; }
+.gd-quick .comp-l { font-size: 15px; }
+.gd-quick .comp-h img { width: 48px; height: 35px; }

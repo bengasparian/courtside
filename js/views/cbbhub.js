@@ -1,11 +1,11 @@
 // College hub: polls & rankings, conferences, March Madness projections, transfer portal, draft prospects.
-import { esc, f1, pct, ordinal, signed, logoFor, stars, ymd, fmtDate } from '../util.js?v=65d43e4ab4';
-import { espn, repo, safe } from '../api.js?v=65d43e4ab4';
-import { state, teams, seasonYear } from '../ctx.js?v=65d43e4ab4';
-import { newsList, teamCell, q, sortable } from './common.js?v=65d43e4ab4';
-import { draftView } from './nbahub.js?v=65d43e4ab4';
-import { netFor, netIsCurrent } from '../teamdata.js?v=65d43e4ab4';
-import { L, draftLeague } from '../league.js?v=65d43e4ab4';
+import { esc, f1, pct, ordinal, signed, logoFor, stars, ymd, fmtDate } from '../util.js?v=e9b657e434';
+import { espn, repo, safe } from '../api.js?v=e9b657e434';
+import { state, teams, seasonYear } from '../ctx.js?v=e9b657e434';
+import { newsList, teamCell, q, sortable } from './common.js?v=e9b657e434';
+import { draftView } from './nbahub.js?v=e9b657e434';
+import { netFor, netIsCurrent } from '../teamdata.js?v=e9b657e434';
+import { L, draftLeague } from '../league.js?v=e9b657e434';
 
 let T, CL = 'cbb';
 export async function render(app, view, params, lg = 'cbb') {
@@ -44,9 +44,10 @@ async function league(app, params) {
       ${(n?.rows || []).slice(0, 150).map(r => `<tr><td class="l b">${esc(r.Rank)}</td><td class="l">${byNet[r.Rank] ? teamCell(byNet[r.Rank], CL) : esc(r.School)}</td><td>${esc(r.Record)}</td><td class="small mut">${esc(r.Conf)}</td><td>${esc(r.Road)}</td><td>${esc(r.Neutral)}</td><td>${esc(r.Home)}</td><td class="b">${esc(r['Quad 1'])}</td><td>${esc(r['Quad 2'])}</td><td>${esc(r['Quad 3'])}</td><td>${esc(r['Quad 4'])}</td><td>${esc(r.Prev)}</td></tr>`).join('')}</tbody></table></div></div><div class="src">NCAA Evaluation Tool via ncaa.com. ${q('net_rank', CL)}</div>`;
   } else if (tab === 'leaders') {
     const year = await seasonYear(CL);
-    const LD = await safe(espn.leaders(CL, year), null);
-    const cats = LD?.leaders?.categories || [];
-    el.innerHTML = cats.length ? `<div class="grid g3">${cats.slice(0, 12).map(c => `<div class="card flush"><div class="card-h"><h3 class="h3">${esc(c.displayName || c.name)}</h3></div><table class="t"><tbody>${(c.leaders || []).slice(0, 10).map((l, i) => { const tm = l.team || l.athlete?.team || {}; const t = T.byId[tm.id]; return `<tr><td class="l" style="width:20px">${i + 1}</td><td class="l"><span class="tm">${t ? `<img src="${esc(logoFor(t, state.theme))}" alt="">` : ''}${esc(l.athlete?.displayName || '')}</span></td><td class="b">${esc(l.displayValue)}</td></tr>`; }).join('')}</tbody></table></div>`).join('')}</div><div class="src">ESPN national statistical leaders. Every player's national rank is also on the player's card in the matchup view.</div>` : '<div class="empty">National leaders are not available right now. Each player\'s national ranks are on the player card.</div>';
+    const own = await safe(repo(`${CL}/leaders.json`), null);
+    const LD = own?.categories ? null : await safe(espn.leaders(CL, year), null);
+    const cats = own?.categories ? Object.values(own.categories).map(c => ({ displayName: c.label, leaders: c.leaders.map(l => ({ displayValue: l.v, athlete: { displayName: l.name }, team: { id: l.teamId } })) })) : (LD?.leaders?.categories || []);
+    el.innerHTML = cats.length ? `<div class="grid g3">${cats.slice(0, 12).map(c => `<div class="card flush"><div class="card-h"><h3 class="h3">${esc(c.displayName || c.name)}</h3></div><table class="t"><tbody>${(c.leaders || []).slice(0, 10).map((l, i) => { const tm = l.team || l.athlete?.team || {}; const t = T.byId[tm.id]; return `<tr><td class="l" style="width:20px">${i + 1}</td><td class="l"><span class="tm">${t ? `<img src="${esc(logoFor(t, state.theme))}" alt="">` : ''}${esc(l.athlete?.displayName || '')}</span></td><td class="b">${esc(l.displayValue)}</td></tr>`; }).join('')}</tbody></table></div>`).join('')}</div><div class="src">${own?.qualified ? `Qualified: ${esc(own.qualified)}. Built from ESPN's stats for every D-I player, refreshed every few hours.` : 'ESPN national statistical leaders.'} Every player's national rank is also on the player's card in the matchup view.</div>` : '<div class="empty">National leaders are not available right now. Each player\'s national ranks are on the player card.</div>';
   } else {
     const n = await safe(espn.news(CL, null, 30), null);
     el.innerHTML = `<div class="card">${newsList(n?.articles, { limit: 25 })}</div>`;
@@ -145,7 +146,8 @@ async function portal(app, params) {
   }
   const rows = Object.values(p?.players || {}).flat().sort((a, b) => (b.year - a.year) || ((a.rank || 9999) - (b.rank || 9999)));
   const years = [...new Set(rows.map(r => r.year))].sort((a, b) => b - a);
-  const yr = +(params.get('y') || years[0] || 0);
+  const busiest = years.slice().sort((a, b) => rows.filter(r => r.year === b).length - rows.filter(r => r.year === a).length)[0];
+  const yr = +(params.get('y') || (rows.filter(r => r.year === years[0]).length >= 20 ? years[0] : busiest) || 0);
   const pn = (n?.articles || []).filter(a => /transfer|portal/i.test(`${a.headline} ${a.description}`));
   app.innerHTML = `<div class="row wrap"><h1 class="h1">Transfer portal: top moves</h1><span class="sp"></span>${years.map(y => `<a class="chip ${y === yr ? 'acc' : ''}" href="#/${CL}/portal?y=${y}">${y}</a>`).join(' ')}</div>
     <div class="grid g-side" style="margin-top:12px">
