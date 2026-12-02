@@ -2,16 +2,17 @@
 // Sticky score bar (bonus / fouls / timeouts / last play), live panel (play-by-play, alerts, game flow),
 // pregame notes (storylines, edges, projection, last meeting), and both rosters side by side with the best note,
 // tonight's line, pronunciation, coach and roster changes. Quick notes open in place; the full card slides out.
-import { L, L as LG_, isPro, isCollege } from '../league.js?v=e9b657e434';
-import { esc, f1, pct, ordinal, signed, stars, fmtTime, fmtDate } from '../util.js?v=e9b657e434';
-import { espn, safe } from '../api.js?v=e9b657e434';
-import { state, myNotes, teams, pron, sayName } from '../ctx.js?v=e9b657e434';
-import { teamData, roster, coachProfile, lastMeeting, rosterChanges } from '../teamdata.js?v=e9b657e434';
-import { playStyle, roleNotes, factNotes, teamStyle } from '../notes.js?v=e9b657e434';
-import { q } from './common.js?v=e9b657e434';
-import { bodyHTML, compHTML } from './players.js?v=e9b657e434';
-import { storylines } from './matchup.js?v=e9b657e434';
-import { onLeave, setKeys } from '../app.js?v=e9b657e434';
+import { L, L as LG_, isPro, isCollege } from '../league.js?v=de48f95d5a';
+import { esc, f1, pct, ordinal, signed, stars, fmtTime, fmtDate } from '../util.js?v=de48f95d5a';
+import { espn, safe } from '../api.js?v=de48f95d5a';
+import { state, myNotes, teams, pron, sayName } from '../ctx.js?v=de48f95d5a';
+import { teamData, roster, coachProfile, lastMeeting, rosterChanges } from '../teamdata.js?v=de48f95d5a';
+import { playStyle, roleNotes, factNotes, teamStyle } from '../notes.js?v=de48f95d5a';
+import { q } from './common.js?v=de48f95d5a';
+import { bodyHTML, compHTML, scoutLine } from './players.js?v=de48f95d5a';
+import { storylines } from './matchup.js?v=de48f95d5a';
+import { onLeave, setKeys } from '../app.js?v=de48f95d5a';
+import { dd, zoom, tabStrip, curTab, paneAttrs, pref as uiPref } from '../ui.js?v=de48f95d5a';
 
 const pref = {
   get(k, d) { try { return localStorage.getItem('cs-gd-' + k) ?? d; } catch { return d; } },
@@ -21,26 +22,34 @@ export async function gamedayTab(body, A, B, lg) {
   const sort = { v: pref.get('sort', 'min') };
   const expanded = new Set();
   let live = null; // { state, detail, aw, hm, stats, plays, period }
-  let showPre = pref.get('pre', '1') === '1';
-  let showLive = pref.get('live', '1') === '1';
-  let showChanges = pref.get('chg', '1') === '1';
+  let dockMin = pref.get('dockmin', '0') === '1';
+  let show = pref.get('show', 'all'); // all | starters | bench | avail
+  let teamsView = pref.get('teams', 'both'); // both | a | b
   let sel = null; // keyboard-selected row id
   const alerts = new Map(); // key -> {t, html, kind}
+  let seenAlerts = 0;
   const year = (await teamData(lg, A)).year;
+
+  const viewMenu = () => {
+    const opt = (name, v, cur, label, hint = '') => `<label class="dd-opt"><input type="radio" name="${name}" value="${v}" ${v === cur ? 'checked' : ''}> ${label}${hint ? ` <span class="mut2 tiny">${hint}</span>` : ''}</label>`;
+    return `<div class="dd-h">Order</div>${opt('gdo', 'min', sort.v, 'Rotation (starters, then minutes)', 'r')}${opt('gdo', 'num', sort.v, 'By jersey number', 'r')}
+      <div class="dd-h">Show players</div>${opt('gds', 'all', show, 'Everyone')}${opt('gds', 'starters', show, 'Starters only')}${opt('gds', 'bench', show, 'Bench only')}${opt('gds', 'avail', show, 'Hide players ruled out')}
+      <div class="dd-h">Teams</div>${opt('gdt', 'both', teamsView, 'Both, side by side')}${opt('gdt', 'a', teamsView, esc(A.name) + ' only')}${opt('gdt', 'b', teamsView, esc(B.name) + ' only')}
+      <div class="dd-h">Info panel</div><label class="dd-opt"><input type="checkbox" id="gdDockChk" ${dockMin ? '' : 'checked'}> Show live &amp; pregame panel <span class="mut2 tiny">p</span></label>`;
+  };
 
   body.innerHTML = `
     <div class="gd-bar noprint">
       <div class="gd-live" id="gdLive"><span class="mut small">Looking for tonight's game…</span></div>
       <span class="sp"></span>
       <label class="gd-jump" title="Shortcut: /">Jump to #<input id="gdJump" inputmode="numeric" maxlength="3" placeholder="23" aria-label="Jump to jersey number"></label>
-      <div class="subtabs" id="gdSort" style="margin:0"><button data-k="min" title="Shortcut: r">Rotation</button><button data-k="num" title="Shortcut: r">By number</button></div>
-      <button class="btn sm" id="gdPre" title="Shortcut: p">${showPre ? 'Hide' : 'Show'} pregame</button>
+      <div id="gdView">${dd('View', viewMenu(), { align: 'right', title: 'Order, filters, teams and panels (v)' })}</div>
+      <span class="gd-az"><button class="btn sm" data-gz="-1" title="Smaller text (−)">A−</button><button class="btn sm" data-gz="1" title="Bigger text (+)">A+</button></span>
       <button class="btn sm" id="gdKeys" title="Keyboard shortcuts">⌨ ?</button>
       <div class="gd-sit" id="gdSit"></div>
     </div>
-    <div id="gdLiveWrap" class="hidden"><div class="gd-livepanel ${showLive ? '' : 'min'}" id="gdLivePanel"></div></div>
-    <div id="gdPreWrap" class="${showPre ? '' : 'hidden'}"><div class="gd-pre" id="gdPreGrid"><div class="loading"></div></div></div>
-    <div class="gd-cols">
+    <div class="gd-dock ${dockMin ? 'min' : ''}" id="gdDock"></div>
+    <div class="gd-cols ${teamsView !== 'both' ? 'only-' + teamsView : ''}" id="gdCols">
       <section class="gd-col" id="gdA"><div class="loading">Loading ${esc(A.name)}…</div></section>
       <section class="gd-col" id="gdB"><div class="loading">Loading ${esc(B.name)}…</div></section>
     </div>
@@ -52,17 +61,24 @@ export async function gamedayTab(body, A, B, lg) {
   const extra = { coach: {}, changes: {}, last: null };
 
   // ---------- controls
-  const sortBtns = body.querySelectorAll('#gdSort button');
-  const markSort = () => sortBtns.forEach(b => b.classList.toggle('on', b.dataset.k === sort.v));
-  markSort();
-  const setSort = v => { sort.v = v; pref.set('sort', v); markSort(); drawCols(); };
-  body.querySelector('#gdSort').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setSort(b.dataset.k); });
-  const togglePre = () => {
-    showPre = !showPre; pref.set('pre', showPre ? '1' : '0');
-    body.querySelector('#gdPreWrap').classList.toggle('hidden', !showPre);
-    body.querySelector('#gdPre').textContent = `${showPre ? 'Hide' : 'Show'} pregame`;
+  const setSort = v => { sort.v = v; pref.set('sort', v); drawCols(); refreshView(); };
+  const setShow = v => { show = v; pref.set('show', v); drawCols(); refreshView(); };
+  const setTeams = v => { teamsView = v; pref.set('teams', v); const c = body.querySelector('#gdCols'); c.classList.remove('only-a', 'only-b'); if (v !== 'both') c.classList.add('only-' + v); refreshView(); };
+  const refreshView = () => { const m = body.querySelector('#gdView .dd-m'); if (m) m.innerHTML = viewMenu(); };
+  const toggleDock = (force) => {
+    dockMin = force === undefined ? !dockMin : !force;
+    pref.set('dockmin', dockMin ? '1' : '0');
+    body.querySelector('#gdDock').classList.toggle('min', dockMin);
+    drawDockTabs(); refreshView();
   };
-  body.querySelector('#gdPre').addEventListener('click', togglePre);
+  body.querySelector('#gdView').addEventListener('change', e => {
+    const t = e.target;
+    if (t.name === 'gdo') setSort(t.value);
+    else if (t.name === 'gds') setShow(t.value);
+    else if (t.name === 'gdt') setTeams(t.value);
+    else if (t.id === 'gdDockChk') toggleDock(t.checked);
+  });
+  body.querySelector('.gd-az').addEventListener('click', e => { const b = e.target.closest('[data-gz]'); if (b) zoom(+b.dataset.gz); });
   body.querySelector('#gdKeys').addEventListener('click', () => window.__csHelp?.());
   const jump = body.querySelector('#gdJump');
   jump.addEventListener('input', () => {
@@ -72,6 +88,41 @@ export async function gamedayTab(body, A, B, lg) {
     if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
   jump.addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Enter') jump.blur(); });
+
+  // ---------- info dock: one tabbed panel (live plays & alerts, tonight's leaders, pregame notes)
+  const isLive = () => !!live && live.state !== 'pre';
+  const dockTabs = () => [...(isLive() ? [['live', 'Live: plays & alerts'], ['leaders', 'Tonight’s leaders']] : []),
+    ['pre', 'All pregame'], ['story', 'Storylines'], ['edge', 'Edge sheet'], ['last', 'Last meeting'], ['series', 'Series & projection']];
+  const dockKey = () => (isLive() ? 'dock-live' : 'dock-pre');
+  const dockCur = () => curTab(dockKey(), dockTabs(), isLive() ? 'live' : 'pre');
+  const dock = body.querySelector('#gdDock');
+  dock.innerHTML = `<div class="ptabs" data-kind="dock"></div>
+    <div data-pane="live"><div class="gd-livepanel flat" id="gdLivePanel"></div></div>
+    <div data-pane="leaders" id="gdLeaders"></div>
+    <div data-pane="pre"><div class="gd-pre-all" id="gdPreGrid"><div class="loading"></div></div></div>
+    <div data-pane="story" class="gd-one-card" id="gdStory"></div>
+    <div data-pane="edge" class="gd-one-card" id="gdEdge"></div>
+    <div data-pane="last" class="gd-one-card" id="gdLast"></div>
+    <div data-pane="series" class="gd-one-card" id="gdSeries"></div>`;
+  function drawDockTabs() {
+    const cur = dockCur();
+    const fresh = [...alerts.values()].filter(a => Date.now() - a.t < 120e3).length;
+    const strip = dock.querySelector('.ptabs');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = tabStrip('dock', dockTabs().map(([k, l]) => [k, k === 'live' && fresh && cur !== 'live' ? `${l}<span class="n">${fresh}</span>` : l]), dockMin ? '' : cur);
+    const ns = tmp.firstElementChild;
+    ns.insertAdjacentHTML('beforeend', `<span class="sp"></span><button type="button" class="btn sm" data-dockmin title="Shortcut: p">${dockMin ? 'Show panel ▾' : 'Hide panel ▴'}</button>`);
+    strip.replaceWith(ns);
+    dock.querySelectorAll(':scope > [data-pane]').forEach(p => { p.hidden = dockMin || !(cur === 'all' || p.dataset.pane === cur); });
+  }
+  dock.addEventListener('ptab', e => { uiPref.set('tab-' + dockKey(), e.detail); if (dockMin) toggleDock(true); else drawDockTabs(); });
+  dock.addEventListener('click', e => { if (e.target.closest('[data-dockmin]')) toggleDock(); });
+  const cycleDock = () => {
+    const t = dockTabs(); const i = t.findIndex(([k]) => k === dockCur());
+    const k = t[(i + 1) % t.length][0];
+    uiPref.set('tab-' + dockKey(), k); if (dockMin) toggleDock(true); else drawDockTabs();
+  };
+  drawDockTabs();
 
   // ---------- pregame strip
   const drawPre = () => {
@@ -106,32 +157,36 @@ export async function gamedayTab(body, A, B, lg) {
         ${lm.article?.h ? `<div class="small" style="margin-top:6px"><b>Recap:</b> ${esc(lm.article.h)}${lm.article.d ? ` <span class="mut">${esc(lm.article.d)}</span>` : ''}</div>` : ''}
         <a class="link small" href="#/${lg}/game/${e.id}">Full box score →</a>`;
     })();
-    grid.innerHTML = `
-      <div class="card gd-card"><h3 class="h3">Storylines</h3><ul class="notes small">${stories.slice(0, 9).map(s => `<li>${s}</li>`).join('')}</ul></div>
-      <div class="card gd-card"><h3 class="h3">Edge sheet</h3><table class="minitable gd-edge"><thead><tr><th style="text-align:left;color:var(--a-txt)">${esc(A.abbr)}</th><th></th><th style="color:var(--b-txt)">${esc(B.abbr)}</th></tr></thead><tbody>${edge}</tbody></table><div class="tiny mut2" style="margin-top:4px">${n ? `League rank of ${n} · bold = edge` : ''}</div></div>
-      <div class="card gd-card"><h3 class="h3">Last meeting</h3>${lmHTML}</div>
-      <div class="card gd-card"><h3 class="h3">Series, projection &amp; style</h3>${proj}<div class="small" style="margin-top:6px"><b>This season:</b> ${series}</div>
-        <div class="small" style="margin-top:8px"><b style="color:var(--a-txt)">${esc(A.abbr)}:</b> ${esc(teamStyle(ra, lg, n).slice(0, 2).join(' ') || 'No clear tendencies yet.')}</div>
-        <div class="small" style="margin-top:4px"><b style="color:var(--b-txt)">${esc(B.abbr)}:</b> ${esc(teamStyle(rb, lg, n).slice(0, 2).join(' ') || 'No clear tendencies yet.')}</div></div>`;
+    const cards = {
+      story: `<h3 class="h3">Storylines</h3><ul class="notes small">${stories.slice(0, 12).map(s => `<li>${s}</li>`).join('')}</ul>`,
+      edge: `<h3 class="h3">Edge sheet</h3><table class="minitable gd-edge"><thead><tr><th style="text-align:left;color:var(--a-txt)">${esc(A.abbr)}</th><th></th><th style="color:var(--b-txt)">${esc(B.abbr)}</th></tr></thead><tbody>${edge}</tbody></table><div class="tiny mut2" style="margin-top:4px">${n ? `League rank of ${n} · bold = edge` : ''}</div>`,
+      last: `<h3 class="h3">Last meeting</h3>${lmHTML}`,
+      series: `<h3 class="h3">Series, projection &amp; style</h3>${proj}<div class="small" style="margin-top:6px"><b>This season:</b> ${series}</div>
+        <div class="small" style="margin-top:8px"><b style="color:var(--a-txt)">${esc(A.abbr)}:</b> ${esc(teamStyle(ra, lg, n).slice(0, 3).join(' ') || 'No clear tendencies yet.')}</div>
+        <div class="small" style="margin-top:4px"><b style="color:var(--b-txt)">${esc(B.abbr)}:</b> ${esc(teamStyle(rb, lg, n).slice(0, 3).join(' ') || 'No clear tendencies yet.')}</div>`,
+    };
+    grid.innerHTML = ['story', 'edge', 'last', 'series'].map(k => `<div class="card gd-card">${cards[k]}</div>`).join('');
+    for (const [k, id] of [['story', '#gdStory'], ['edge', '#gdEdge'], ['last', '#gdLast'], ['series', '#gdSeries']]) { const el = body.querySelector(id); if (el) el.innerHTML = cards[k]; }
   };
 
   // ---------- team column parts
   const coachLine = (key) => {
     const c = extra.coach[key];
     const rc = side[key].r.coach;
-    if (!rc) return '';
-    if (!c) return `<div class="gd-coach"><b>Coach ${esc(rc.firstName)} ${esc(rc.lastName)}</b></div>`;
+    if (!rc) return '<div class="small mut">No head coach listed.</div>';
+    if (!c) return `<div class="gd-coach"><b>Coach ${esc(rc.firstName)} ${esc(rc.lastName)}</b> <span class="mut small">loading record…</span></div>`;
     const bits = [c.season ? `${c.season} this season` : '', c.career ? `${c.career} career` : (c.wiki?.overall ? `${c.wiki.overall} overall` : '')].filter(Boolean);
     const say = c.wiki?.pron ? ` <span class="gd-say">🔊 ${esc(c.wiki.pron)}</span>` : '';
-    const more = [c.wiki?.extract ? esc(c.wiki.extract) : '', c.wiki?.highlights?.length ? `<b>Highlights:</b> ${c.wiki.highlights.slice(0, 6).map(esc).join(' · ')}` : '', c.born ? `Born ${esc(c.born)}${c.age ? ` (age ${c.age})` : ''}` : ''].filter(Boolean);
-    return `<details class="gd-coach"><summary><b>Coach ${esc(c.name)}</b>${say}${bits.length ? ` · <span class="mut">${esc(bits.join(' · '))}</span>` : ''}</summary>${more.length ? `<div class="small" style="margin-top:4px">${more.join('<br>')}${c.wiki?.url ? ` <a class="link" href="${esc(c.wiki.url)}" target="_blank" rel="noopener">Wikipedia</a>` : ''}</div>` : '<div class="small mut">No additional background found.</div>'}</details>`;
+    const more = [c.wiki?.highlights?.length ? `<b>Highlights:</b> ${c.wiki.highlights.slice(0, 6).map(esc).join(' · ')}` : '', c.born ? `Born ${esc(c.born)}${c.age ? ` (age ${c.age})` : ''}` : '', c.wiki?.extract ? esc(c.wiki.extract) : ''].filter(Boolean);
+    return `<div class="gd-coach"><b>Coach ${esc(c.name)}</b>${say}${bits.length ? ` · <span class="mut">${esc(bits.join(' · '))}</span>` : ''}
+      ${more.length ? `<div class="small" style="margin-top:4px">${more.join('<br>')}${c.wiki?.url ? ` <a class="link" href="${esc(c.wiki.url)}" target="_blank" rel="noopener">Wikipedia</a>` : ''}</div>` : ''}</div>`;
   };
 
   const changesHTML = (key) => {
     const ch = extra.changes[key];
     const T = state._teamsById?.[lg] || {};
-    if (ch === undefined) return `<details class="gd-chg" ${showChanges ? 'open' : ''}><summary>Roster changes since last season</summary><div class="small mut">Loading…</div></details>`;
-    if (!ch) return '';
+    if (ch === undefined) return '<div class="small mut">Looking up last season’s roster…</div>';
+    if (!ch) return '<div class="small mut">Roster changes aren’t available for this team.</div>';
     const s = side[key];
     const addl = ch.additions.slice().sort((x, y) => (y.cur?.a?.avgMinutes || 0) - (x.cur?.a?.avgMinutes || 0)).slice(0, 8).map(p => {
       let from = '';
@@ -148,8 +203,8 @@ export async function gamedayTab(body, A, B, lg) {
       const now = g.nowTeamId ? `now ${T[g.nowTeamId]?.short || 'elsewhere'}` : (isCollege(lg) ? 'left the program' : 'no games elsewhere this season');
       return `<li><b>${esc(g.name)}</b> <span class="mut">(${esc(was)}; ${esc(now)})</span></li>`;
     }).join('');
-    return `<details class="gd-chg" ${showChanges ? 'open' : ''}><summary>Roster changes since last season <span class="mut">(+${ch.additions.length} / −${ch.departures.length})</span></summary>
-      <div class="gd-chg-in"><div><div class="tiny b good">IN</div><ul class="notes small">${addl || '<li class="mut">No new players</li>'}</ul></div><div><div class="tiny b bad">OUT</div><ul class="notes small">${outl || '<li class="mut">No departures</li>'}</ul></div></div></details>`;
+    return `<div class="small mut" style="margin-bottom:2px">Since last season: +${ch.additions.length} in / −${ch.departures.length} out</div>
+      <div class="gd-chg-in"><div><div class="tiny b good">IN</div><ul class="notes small">${addl || '<li class="mut">No new players</li>'}</ul></div><div><div class="tiny b bad">OUT</div><ul class="notes small">${outl || '<li class="mut">No departures</li>'}</ul></div></div>`;
   };
 
   const teamHead = (s, key) => {
@@ -167,11 +222,16 @@ export async function gamedayTab(body, A, B, lg) {
     }
     const kp = (l, v, k, fmt = f1) => `<span class="gd-k"><span class="mut2">${l}</span> <b>${v == null ? '–' : fmt(v)}</b>${rk[k] ? `<span class="rk ${rk[k] <= n * 0.2 ? 'top' : rk[k] > n * 0.8 ? 'bot' : ''}">${ordinal(rk[k])}</span>` : ''}</span>`;
     const hurt = s.r.players.filter(p => p.injShort);
+    const ch = extra.changes[key];
+    const tabs = [['stats', 'Team stats'], ['inj', `Injuries${hurt.length ? ` (${hurt.length})` : ''}`], ['coach', 'Coach'], ['chg', `In / out${ch ? ` (+${ch.additions.length}/−${ch.departures.length})` : ''}`]];
+    const cur = curTab('thead', tabs, 'stats');
     return `<div class="gd-head gd-${key}"><img src="${esc(t.logo)}" alt=""><div style="min-width:0"><div class="gd-name">${esc(t.name)}</div><div class="gd-chips">${chips.filter(Boolean).map(c => `<span>${esc(c)}</span>`).join('')}</div></div><span class="sp"></span><span class="gd-tsit" data-tsit="${key}"></span><span class="gd-score" data-score="${key}"></span></div>
-      <div class="gd-team">${kp('PPG', r.ppg, 'ppg')}${kp('OPP', r.oppg, 'oppg')}${kp('ORtg', r.ortg, 'ortg')}${kp('DRtg', r.drtg, 'drtg')}${kp('Pace', r.pace, 'pace')}${kp('3P%', r.tpp, 'tpp', v => f1(v))}
-        ${hurt.length ? `<div class="gd-inj"><b>Injuries:</b> ${hurt.map(p => `#${esc(p.jersey ?? '')} ${esc(p.last || p.name)} (${esc(p.injShort)})`).join(', ')}</div>` : ''}
-        <div style="flex-basis:100%" data-coach="${key}">${coachLine(key)}</div>
-        <div style="flex-basis:100%" data-chg="${key}">${changesHTML(key)}</div></div>`;
+      <div class="gd-team">${tabStrip('thead', tabs, cur)}
+        <div ${paneAttrs('stats', cur)}><div class="gd-kps">${kp('PPG', r.ppg, 'ppg')}${kp('OPP', r.oppg, 'oppg')}${kp('ORtg', r.ortg, 'ortg')}${kp('DRtg', r.drtg, 'drtg')}${kp('Net', r.net, 'net', signed)}${kp('Pace', r.pace, 'pace')}${kp('3P%', r.tpp, 'tpp', v => f1(v))}${kp('REB', r.rpg, 'rpg')}${kp('TOV%', r.tovPct, 'tovPct')}</div>
+          ${hurt.length ? `<div class="gd-inj"><b>Out / limited:</b> ${hurt.map(p => `#${esc(p.jersey ?? '')} ${esc(p.last || p.name)} (${esc(p.injShort)})`).join(', ')}</div>` : ''}</div>
+        <div ${paneAttrs('inj', cur)}>${hurt.length ? `<ul class="notes small">${hurt.map(p => `<li><b>#${esc(p.jersey ?? '')} ${esc(p.name)}</b> <span class="inj">${esc(p.injury || p.injShort)}</span></li>`).join('')}</ul>` : '<div class="small mut">No injuries listed.</div>'}</div>
+        <div ${paneAttrs('coach', cur)} data-coach="${key}">${coachLine(key)}</div>
+        <div ${paneAttrs('chg', cur)} data-chg="${key}">${changesHTML(key)}</div></div>`;
   };
 
   const oneLiner = (p, ros) => {
@@ -212,16 +272,22 @@ export async function gamedayTab(body, A, B, lg) {
     const car = p.career ? `Career: ${f1(p.career.avgPoints)} / ${f1(p.career.avgRebounds)} / ${f1(p.career.avgAssists)} in ${p.career.gamesPlayed} games` : '';
     const last = (p.gamelog || []).slice(0, 5).map(g => `<span title="${esc(g.atVs || '')} ${esc(g.opp)} ${esc(g.result || '')} ${esc(g.score || '')}">${esc(g.opp)} <b>${g.pts ?? '–'}</b>/${g.reb ?? '–'}/${g.ast ?? '–'}</span>`).join(' · ');
     const nk = `${lg}:${p.id}`;
+    const tabs = [['notes', 'Style & talking points'], ['bg', 'Background & recent'], ...(isCollege(lg) && (p.comp?.comps?.length || p.scout?.length) ? [['comp', 'Pro comps']] : []), ['mine', `Pronunciation & my notes${myNotes.get(nk) ? ' ✎' : ''}`]];
+    const cur = curTab('quick', tabs, 'notes');
     return `<div class="gd-quick">
-      <div><div class="h3">Style &amp; role</div><ul class="notes small">${[...style, ...role].map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Not enough minutes yet.</li>'}</ul>
-        ${adv ? `<div class="small mut" style="margin-top:4px">${adv}</div>` : ''}${car ? `<div class="small mut">${car}</div>` : ''}</div>
-      <div><div class="h3">Talking points</div><ul class="notes small">${facts.map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Loading…</li>'}</ul></div>
-      <div>${isCollege(lg) && p.comp?.comps?.length ? `<div class="h3">Pro comparison</div>${compHTML(p, lg, { compact: true })}<div style="height:8px"></div>` : ''}<div class="h3">Background</div><div class="small">${bg.map(esc).join('<br>') || '<span class="mut">Loading…</span>'}</div>
-        ${last ? `<div class="h3" style="margin-top:8px">Last 5 (pts/reb/ast)</div><div class="small">${last}</div>` : ''}
-        ${p.rotowire?.headline ? `<div class="h3" style="margin-top:8px">Latest</div><div class="small">${esc(p.rotowire.headline)}</div>` : ''}
-        <label class="small mut" style="display:block;margin-top:8px">🔊 Pronunciation${p.wiki?.pron ? ` <span class="tiny">(Wikipedia: ${esc(p.wiki.pron)})</span>` : ''}<input class="gd-pron" data-pron="${p.id}" value="${esc(pron.get(lg, p.id))}" placeholder="${esc(p.wiki?.pron || 'e.g. YAN-iss')}"></label>
-        <textarea class="mynotes" data-key="${esc(nk)}" placeholder="My notes (saved in this browser)" style="margin-top:6px;min-height:44px">${esc(myNotes.get(nk))}</textarea>
-        <button class="btn sm" data-full="${p.id}" style="margin-top:6px">Full card ↗</button></div>
+      <div class="row" style="gap:8px;align-items:flex-start">${tabStrip('quick', tabs, cur)}<span class="sp"></span><button class="btn sm" data-full="${p.id}" title="Shortcut: f">Full card ↗</button></div>
+      <div ${paneAttrs('notes', cur)}><div class="qgrid">
+        <div><div class="h3">Style &amp; role</div><ul class="notes small">${[...style, ...role].map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Not enough minutes yet.</li>'}</ul>
+          ${adv ? `<div class="small mut" style="margin-top:4px">${adv}</div>` : ''}${car ? `<div class="small mut">${car}</div>` : ''}</div>
+        <div><div class="h3">Talking points</div><ul class="notes small">${facts.map(s => `<li>${esc(s)}</li>`).join('') || '<li class="mut">Loading…</li>'}</ul></div></div></div>
+      <div ${paneAttrs('bg', cur)}><div class="qgrid">
+        <div><div class="h3">Background</div><div class="small">${bg.map(esc).join('<br>') || '<span class="mut">Loading…</span>'}</div></div>
+        <div>${last ? `<div class="h3">Last 5 (pts/reb/ast)</div><div class="small">${last}</div>` : '<div class="small mut">No games logged yet.</div>'}
+          ${p.rotowire?.headline ? `<div class="h3" style="margin-top:8px">Latest</div><div class="small">${esc(p.rotowire.headline)}</div>` : ''}</div></div></div>
+      ${tabs.some(([k]) => k === 'comp') ? `<div ${paneAttrs('comp', cur)}>${compHTML(p, lg)}</div>` : ''}
+      <div ${paneAttrs('mine', cur)}><div class="qgrid">
+        <label class="small mut" style="display:block">🔊 Pronunciation${p.wiki?.pron ? ` <span class="tiny">(Wikipedia: ${esc(p.wiki.pron)})</span>` : ''}<input class="gd-pron" data-pron="${p.id}" value="${esc(pron.get(lg, p.id))}" placeholder="${esc(p.wiki?.pron || 'e.g. YAN-iss')}"></label>
+        <textarea class="mynotes" data-key="${esc(nk)}" placeholder="My notes (saved in this browser)" style="min-height:60px">${esc(myNotes.get(nk))}</textarea></div></div>
     </div>`;
   };
 
@@ -232,7 +298,8 @@ export async function gamedayTab(body, A, B, lg) {
     if (p.injShort) tags.push(`<span class="chip red">${esc(p.injShort)}</span>`);
     if (isCollege(lg) && p.recruit?.stars >= 4) tags.push(`<span class="chip amber">${p.recruit.stars}★${p.recruit.rank ? ' #' + p.recruit.rank : ''}</span>`);
     if (isCollege(lg) && (p.portal?.[0]?.from || p.transferFrom)) tags.push(`<span class="chip">↪ ${esc(p.portal?.[0]?.from || p.transferFrom)}</span>`);
-    if (p.comp?.comps?.[0]) tags.push(`<span class="chip" title="Pro comparison: ${esc(p.comp.comps[0].why[0] || '')}">≈ ${esc(p.comp.comps[0].headline)}</span>`);
+    if (p.scout?.length) tags.push(`<span class="chip acc" title="Scout comparison: ${esc(p.scout[0].author || '')}">Scouts: ${esc(scoutLine(p))}</span>`);
+    if (p.comp?.comps?.[0]) tags.push(`<span class="chip" title="Stat-based pro comparison: ${esc(p.comp.comps[0].why[0] || '')}">≈ ${esc(p.comp.comps[0].headline)}</span>`);
     if (p.mock) tags.push(`<span class="chip green">Mock #${p.mock.pick}</span>`);
     if (isPro(lg) && p.expYears === 0) tags.push('<span class="chip amber">Rookie</span>');
     const say = sayName(p, lg);
@@ -251,8 +318,12 @@ export async function gamedayTab(body, A, B, lg) {
     </div>`;
   };
 
+  const isStarter = p => (live && live.state !== 'pre' && Object.keys(live.stats || {}).length ? !!live.stats[p.id]?.starter : (p.cur?.a?.gamesPlayed ? p.cur.a.gamesStarted / p.cur.a.gamesPlayed >= 0.5 : false));
   const ordered = (ros) => {
-    const ps = ros.players.slice();
+    let ps = ros.players.slice();
+    if (show === 'starters') ps = ps.filter(isStarter);
+    else if (show === 'bench') ps = ps.filter(p => !isStarter(p));
+    else if (show === 'avail') ps = ps.filter(p => !/^out$/i.test(p.injShort || ''));
     if (sort.v === 'num') return ps.sort((x, y) => (x.jersey === undefined || x.jersey === '' ? 999 : +x.jersey) - (y.jersey === undefined || y.jersey === '' ? 999 : +y.jersey));
     return ps.sort((x, y) => {
       const sx = live?.stats?.[x.id]?.starter ? 1 : 0, sy = live?.stats?.[y.id]?.starter ? 1 : 0;
@@ -272,6 +343,8 @@ export async function gamedayTab(body, A, B, lg) {
       if (starterBreak && i > 0 && !live.stats?.[p.id]?.starter && live.stats?.[ps[i - 1].id]?.starter) html += '<div class="gd-div">Bench</div>';
       html += row(p, s.r.players, key);
     });
+    if (!ps.length) html += `<div class="empty small">No players match the “${esc(show)}” filter. Change it under View.</div>`;
+    if (show !== 'all' && ps.length) html += `<div class="gd-div">Filter: ${esc({ starters: 'starters only', bench: 'bench only', avail: 'players ruled out hidden' }[show])} · <a class="link" data-showall>show everyone</a></div>`;
     s.el.innerHTML = html + '</div>';
     updateScores();
   };
@@ -293,6 +366,7 @@ export async function gamedayTab(body, A, B, lg) {
     el.addEventListener('click', e => {
       const full = e.target.closest('[data-full]');
       if (full) { openDrawer(key, full.dataset.full); return; }
+      if (e.target.closest('[data-showall]')) { setShow('all'); return; }
       if (e.target.closest('textarea, a, button, input, summary, details')) return;
       const r = e.target.closest('.gd-row');
       if (r) { sel = r.dataset.pid; toggleRow(key, r.dataset.pid); }
@@ -302,7 +376,6 @@ export async function gamedayTab(body, A, B, lg) {
       const pr = e.target.closest('input.gd-pron'); if (pr) pron.set(lg, pr.dataset.pron, pr.value.trim());
     });
     el.addEventListener('change', e => { const pr = e.target.closest('input.gd-pron'); if (pr) replaceRow(key, pr.dataset.pron); });
-    el.addEventListener('toggle', e => { if (e.target.classList?.contains('gd-chg')) { showChanges = e.target.open; pref.set('chg', showChanges ? '1' : '0'); } }, true);
   }
 
   // drawer with the complete player card
@@ -338,9 +411,12 @@ export async function gamedayTab(body, A, B, lg) {
     ['k', 'Previous player', () => moveSel(-1)],
     ['Enter', 'Open / close quick notes for the selected player', () => { const k = selKey(); if (k) toggleRow(k, sel); }],
     ['f', 'Full card for the selected player', () => { const k = selKey(); if (k) openDrawer(k, sel); }],
-    ['p', 'Show / hide pregame notes', togglePre],
-    ['l', 'Expand / shrink the live panel', () => { showLive = !showLive; pref.set('live', showLive ? '1' : '0'); body.querySelector('#gdLivePanel')?.classList.toggle('min', !showLive); }],
+    ['p', 'Show / hide the live & pregame panel', () => toggleDock()],
+    ['i', 'Next tab in the live & pregame panel', cycleDock],
+    ['v', 'Open the View menu (order, filters, teams)', () => body.querySelector('#gdView [data-dd]')?.click()],
     ['r', 'Switch rotation / number order', () => setSort(sort.v === 'min' ? 'num' : 'min')],
+    ['a', `Show only ${A.abbr} / both teams`, () => setTeams(teamsView === 'a' ? 'both' : 'a')],
+    ['d', `Show only ${B.abbr} / both teams`, () => setTeams(teamsView === 'b' ? 'both' : 'b')],
     ['b', 'Open the full box score', () => { if (ev) location.hash = `#/${lg}/game/${ev.id}`; }],
     ['Escape', 'Close the full card / clear search', () => { closeDrawer(); jump.value = ''; jump.dispatchEvent(new Event('input')); }],
   ]);
@@ -490,9 +566,7 @@ export async function gamedayTab(body, A, B, lg) {
   };
 
   const drawLive = () => {
-    const wrap = body.querySelector('#gdLiveWrap');
-    if (!live || live.state === 'pre') { wrap.classList.add('hidden'); return; }
-    wrap.classList.remove('hidden');
+    if (!isLive()) return;
     const plays = (live.plays || []).slice(-14).reverse();
     const al = [...alerts.values()].sort((x, y) => y.t - x.t).slice(0, 10);
     const fresh = t => Date.now() - t < 90e3;
@@ -500,6 +574,24 @@ export async function gamedayTab(body, A, B, lg) {
       <div class="gd-lp"><div class="h3">Play-by-play</div><div class="gd-plays">${plays.map(p => `<div class="gd-play ${p.scoringPlay ? 'sc' : ''}" style="${p.team?.id ? `border-left-color:var(--${p.team.id === A.id ? 'a' : p.team.id === B.id ? 'b' : 'line'})` : ''}"><span class="mut2">${esc(p.period?.displayValue?.replace(/ Quarter| Half/, '').replace(/(\d)(st|nd|rd|th)/, '$1') || '')} ${esc(p.clock?.displayValue || '')}</span><span>${esc(p.text || '')}</span><span class="b">${p.awayScore}-${p.homeScore}</span></div>`).join('') || '<div class="small mut">No plays yet.</div>'}</div></div>
       <div class="gd-lp"><div class="h3">Live alerts</div><div class="gd-alerts">${al.map(x => `<div class="gd-alert ${x.kind} ${fresh(x.t) ? 'new' : ''}">${x.html}</div>`).join('') || '<div class="small mut">Season-high, double-double, milestone, hot-hand and foul-trouble alerts appear here.</div>'}</div></div>
       <div class="gd-lp"><div class="h3">Game flow</div>${flow()}</div>`;
+    drawLeaders();
+    if (alerts.size !== seenAlerts) { seenAlerts = alerts.size; drawDockTabs(); }
+  };
+
+  // tonight's leaders, from the live box score
+  const drawLeaders = () => {
+    const el = body.querySelector('#gdLeaders');
+    if (!el || !isLive()) return;
+    const all = Object.entries(live.stats || {}).map(([id, S]) => ({ id, ...S }));
+    if (!all.length) { el.innerHTML = '<div class="small mut">Leaders appear once the box score has stats.</div>'; return; }
+    const best = (k, lab) => { const top = all.slice().sort((x, y) => y[k] - x[k])[0]; return top && top[k] ? `<span class="chip">${esc(lab)}: <b>${esc(top.name)}</b> ${top[k]}</span>` : ''; };
+    const teamTable = (t) => {
+      const ps = all.filter(x => x.team === t.id).sort((x, y) => y.pts - x.pts || y.reb - x.reb).slice(0, 6);
+      return `<div><div class="h3" style="color:var(--${t.id === A.id ? 'a' : 'b'}-txt)">${esc(t.name)}</div><table class="minitable"><thead><tr><th style="text-align:left">Player</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>3PM</th><th>FG</th><th>PF</th><th>MIN</th></tr></thead><tbody>
+        ${ps.map(x => `<tr><td class="l" style="text-align:left">${esc(x.name)}</td><td><b>${x.pts}</b></td><td>${x.reb}</td><td>${x.ast}</td><td>${x.stl}</td><td>${x.blk}</td><td>${x.tpm}</td><td>${esc(x.fg)}</td><td class="${x.pf >= L(lg).foulOut - 1 ? 'bad b' : ''}">${x.pf}</td><td>${esc(x.min)}</td></tr>`).join('')}</tbody></table></div>`;
+    };
+    el.innerHTML = `<div class="row wrap" style="gap:6px;margin-bottom:8px"><span class="small mut">Game highs:</span>${best('pts', 'Points')}${best('reb', 'Rebounds')}${best('ast', 'Assists')}${best('tpm', '3-pointers')}${best('blk', 'Blocks')}${best('stl', 'Steals')}</div>
+      <div class="gd-leaders">${teamTable(A)}${teamTable(B)}</div><div class="src">Top six scorers per team. <a class="link" href="#/${lg}/game/${ev.id}">Full box score →</a></div>`;
   };
 
   const poll = async () => {
@@ -517,12 +609,12 @@ export async function gamedayTab(body, A, B, lg) {
       body.querySelector('#gdSit').innerHTML = sitChips();
       computeAlerts();
       drawLive();
+      if (was !== live.state) drawDockTabs();
       if (was !== live.state || (sort.v === 'min' && !was)) drawCols();
       else for (const k of ['a', 'b']) for (const p of side[k].r.players) { const c = side[k].el.querySelector(`[data-live="${p.id}"]`); if (c) c.innerHTML = liveCell(p); }
       updateScores();
       if (st.state === 'in') timer = setTimeout(poll, 15000);
       else if (st.state === 'pre') timer = setTimeout(poll, 60000);
-      if (st.state === 'in' && pref.get('pre', null) === null && showPre) togglePre();
     } else timer = setTimeout(poll, 30000);
   };
   function updateScores() {

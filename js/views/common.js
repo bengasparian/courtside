@@ -1,7 +1,7 @@
 // Shared building blocks for views.
-import { esc, ordinal, logoFor, fmtTime, fmtDate, ago } from '../util.js?v=e9b657e434';
-import { GLOSSARY } from '../notes.js?v=e9b657e434';
-import { state } from '../ctx.js?v=e9b657e434';
+import { esc, ordinal, logoFor, fmtTime, fmtDate, ago } from '../util.js?v=de48f95d5a';
+import { GLOSSARY } from '../notes.js?v=de48f95d5a';
+import { state } from '../ctx.js?v=de48f95d5a';
 
 export function gameStatus(e) {
   const t = e?.status?.type || e?.competitions?.[0]?.status?.type || {};

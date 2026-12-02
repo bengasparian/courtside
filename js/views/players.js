@@ -1,26 +1,28 @@
 // Player notes: load every player on a roster (progressively) and render full commentator cards.
-import { L, isPro, isCollege, draftLeague } from '../league.js?v=e9b657e434';
-import { esc, f1, pct, ordinal, num, stars, normName, logoFor } from '../util.js?v=e9b657e434';
-import { espn, repo, safe } from '../api.js?v=e9b657e434';
-import { state, myNotes, teams, seasonYear, paint, sayName } from '../ctx.js?v=e9b657e434';
-import { parseAthleteStats, currentSeason, advanced, playStyle, roleNotes, factNotes, parseGamelog, wikiPlayer, teamTotals, tsTier, usgTier, GLOSSARY } from '../notes.js?v=e9b657e434';
-import { q } from './common.js?v=e9b657e434';
+import { L, isPro, isCollege, draftLeague } from '../league.js?v=de48f95d5a';
+import { esc, f1, pct, ordinal, num, stars, normName, logoFor } from '../util.js?v=de48f95d5a';
+import { espn, repo, safe } from '../api.js?v=de48f95d5a';
+import { state, myNotes, teams, seasonYear, paint, sayName } from '../ctx.js?v=de48f95d5a';
+import { parseAthleteStats, currentSeason, advanced, playStyle, roleNotes, factNotes, parseGamelog, wikiPlayer, teamTotals, tsTier, usgTier, GLOSSARY } from '../notes.js?v=de48f95d5a';
+import { q } from './common.js?v=de48f95d5a';
+import { tabStrip, curTab, paneAttrs } from '../ui.js?v=de48f95d5a';
 
 window.__csPlayers = window.__csPlayers || [];
 
 let extrasCache = {};
 async function extras(lg) {
   if (extrasCache[lg]) return extrasCache[lg];
-  const [draft, recruits, portal, leaders] = await Promise.all([
+  const [draft, recruits, portal, leaders, scout] = await Promise.all([
     safe(repo(draftLeague(lg) === 'nba' ? 'draft.json' : 'wnba/draft.json', 3600), null),
     isCollege(lg) ? safe(repo(`${lg}/recruits.json`, 3600), null) : null,
     isCollege(lg) ? safe(repo(`${lg}/portal.json`, 3600), null) : null,
     isPro(lg) ? safe(repo(`${lg}/leaders.json`, 1800), null) : null,
+    isCollege(lg) ? safe(repo(`${lg}/scout.json`, 3600), null) : null,
   ]);
   const mock = {}, board = {};
   for (const r of draft?.mock || []) mock[normName(r.name)] = r;
   for (const r of draft?.board || []) board[normName(r.name)] = r;
-  extrasCache[lg] = { mock, board, recruits: recruits?.players || {}, portal: portal?.players || {}, per: leaders?.per || {}, draftSrc: draft?.source };
+  extrasCache[lg] = { mock, board, recruits: recruits?.players || {}, portal: portal?.players || {}, per: leaders?.per || {}, draftSrc: draft?.source, scout: scout?.players || {} };
   return extrasCache[lg];
 }
 
@@ -47,6 +49,7 @@ export async function loadRoster(lg, team, { onUpdate, onRoster } = {}) {
   const tm = teamTotals(tsJs, L(lg).mins);
   const players = (ros.athletes || []).flatMap(g => (g.items ? g.items : [g])).map(a => fromRoster(a, team, lg));
   if (CP?.players) for (const p of players) if (CP.players[p.id]) { p.comp = CP.players[p.id]; p.compPool = CP.pool; }
+  for (const p of players) { const sc = X.scout?.[normName(p.name)]; if (sc?.length) p.scout = sc; }
   const coach = (ros.coach || [])[0];
   players.forEach(p => {
     window.__csPlayers = window.__csPlayers.filter(x => x.id !== p.id);
@@ -159,7 +162,8 @@ function tags(p, lg) {
     const tr = p.portal?.[0];
     if (tr?.from) t.push(`<span class="chip">↪ Transfer from ${esc(tr.from)}</span>`);
     else if (p.transferFrom) t.push(`<span class="chip">↪ Transfer from ${esc(p.transferFrom)}</span>`);
-    if (p.comp?.comps?.[0]) t.push(`<span class="chip" title="Pro comparison">≈ ${esc(p.comp.comps[0].headline)}</span>`);
+    if (p.scout?.length) t.push(`<span class="chip acc" title="Scout comparison (${esc(p.scout[0].author || '')})">Scouts: ${esc(scoutLine(p))}</span>`);
+    if (p.comp?.comps?.[0]) t.push(`<span class="chip" title="Stat-based pro comparison">≈ ${esc(p.comp.comps[0].headline)}</span>`);
     if (p.mock) t.push(`<span class="chip green">Mock draft: #${p.mock.pick}${p.mock.team ? ' (' + esc(p.mock.team) + ')' : ''}</span>`);
     else if (p.board) t.push(`<span class="chip green">Big board #${p.board.pick}</span>`);
   }
@@ -266,15 +270,32 @@ function newsHTML(p) {
   return out.join('') || `<div class="small mut">${p.loaded.ov ? 'No recent news.' : 'Loading…'}</div>`;
 }
 
-/** Pro comparison block (college players). */
+/** What scouts and analysts have said (human comparisons from articles / mock drafts). */
+export function scoutLine(p) {
+  const s = (p.scout || [])[0];
+  return s ? s.comps.join(' / ') : '';
+}
+function scoutHTML(p, lg, compact) {
+  const list = p.scout || [];
+  if (!list.length) return '';
+  const when = d => (d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '');
+  const ctx = s => (/recruit|high school|class of|prospects/i.test(s.title || '') ? 'as a high school recruit' : /mock|draft/i.test(s.title || '') ? 'draft projection' : '');
+  const rows = (compact ? list.slice(0, 1) : list).map(s => `<div class="small"><b>${esc(s.label.replace(/comparison/i, 'comp'))}:</b> <b>${esc(s.comps.join(', '))}</b>
+    <span class="mut">· ${esc([s.author, when(s.date), ctx(s)].filter(Boolean).join(', '))}</span>${compact ? '' : ` <a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">source</a>`}</div>`).join('');
+  return `<div class="scout"><div class="comp-l">What scouts say</div>${rows}${compact ? '' : `<div class="src">Comparisons written by ${L(lg).women ? 'analysts' : 'scouts and analysts'} (ESPN${L(lg).women ? '' : ', CBS Sports'}); recruiting comps were made when the player was in high school.${L(lg).women ? ' ESPN’s women’s recruiting comps compare to college players, not WNBA players.' : ''}</div>`}</div>`;
+}
+
+/** Pro comparison block (college players): scout comps first, then the stat-based match. */
 export function compHTML(p, lg, { compact = false } = {}) {
   const c = p.comp;
-  if (!c?.comps?.length) return compact ? '' : `<div class="small mut">${isCollege(lg) ? 'Not enough minutes yet for a comparison.' : ''}</div>`;
+  const sc = scoutHTML(p, lg, compact);
+  if (!c?.comps?.length) return sc || (compact ? '' : `<div class="small mut">${isCollege(lg) ? 'Not enough minutes yet for a comparison.' : ''}</div>`);
   const top = c.comps[0];
   const pro = L(lg).women ? 'wnba' : 'nba';
   const img = `https://a.espncdn.com/i/headshots/${pro}/players/full/${top.id}.png`;
   const others = c.comps.slice(1).map(o => `<b>${esc(o.name)}</b> <span class="mut">(${esc(o.season)} ${esc(o.team || '')}, ${o.sim}% match)</span>`).join(' · ');
-  return `<div class="comp">
+  return `${sc}<div class="comp">
+    ${sc ? '<div class="tiny mut2" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-bottom:4px">Stat-based match</div>' : ''}
     <div class="comp-h"><img src="${esc(img)}" alt="" loading="lazy" onerror="this.style.display='none'"><div>
       <div class="comp-l">Plays like <b>${esc(top.headline)}</b></div>
       <div class="small mut">${esc(top.name)}: ${esc(top.season)} ${esc(top.team || '')}${top.ht ? ' · ' + esc(top.ht) : ''}${top.wt ? ', ' + esc(top.wt) + ' lbs' : ''} · <b>${top.sim}% match</b></div></div></div>
@@ -285,24 +306,32 @@ export function compHTML(p, lg, { compact = false } = {}) {
   </div>`;
 }
 
+export const CARD_TABS = lg => [['over', 'Overview'], ['stats', 'Stats'], ...(isCollege(lg) ? [['comp', 'Pro comps']] : []), ['bg', 'Background'], ['news', 'News'], ['notes', 'My notes'], ['all', 'Everything']];
 export function bodyHTML(p, lg, roster) {
   const style = playStyle(p, lg);
   const role = roleNotes(p, roster, lg);
   const facts = factNotes(p, roster, lg, { wiki: p.wiki });
   const key = `${lg}:${p.id}`;
-  return `
-    <section><h4 class="h3">Season &amp; career averages</h4>${seasonsTable(p, lg)}</section>
-    <section><h4 class="h3">Advanced stats (hover ? for meaning)</h4>${advHTML(p, lg)}</section>
-    <section><h4 class="h3">Play style</h4>${style.length ? `<ul class="notes">${style.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Not enough minutes for a profile yet.</div>'}
-      ${p.outlook ? `<div class="small" style="margin-top:8px"><span class="mut">Outlook (RotoWire):</span> ${esc(p.outlook)}</div>` : ''}</section>
-    ${isCollege(lg) ? `<section><h4 class="h3">Pro comparison</h4>${compHTML(p, lg)}</section>` : ''}
-    <section><h4 class="h3">Role on the team</h4><ul class="notes">${role.map(s => `<li>${esc(s)}</li>`).join('')}</ul></section>
-    <section><h4 class="h3">Background &amp; history</h4>${backgroundHTML(p, lg)}</section>
-    <section><h4 class="h3">Talking points</h4>${facts.length ? `<ul class="notes">${facts.slice(0, 14).map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : `<div class="small mut">${p.loaded.gl ? 'Nothing notable yet.' : 'Loading…'}</div>`}</section>
-    <section><h4 class="h3">Recent games</h4>${gamesHTML(p)}</section>
-    <section><h4 class="h3">Latest news</h4>${newsHTML(p)}</section>
-    <section><h4 class="h3">My notes <span class="mut2" style="text-transform:none;letter-spacing:0;font-weight:500">(saved in this browser)</span></h4><textarea class="mynotes" data-key="${esc(key)}" placeholder="Pronunciation, storylines, stats to mention…">${esc(myNotes.get(key))}</textarea>
-      <div class="small" style="margin-top:6px"><a class="link" href="https://www.espn.com/${L(lg).espn}/player/_/id/${p.id}" target="_blank" rel="noopener">ESPN profile</a> · <a class="link" href="#/${lg}/player/${p.id}/${p.teamId}">Open full page</a></div></section>`;
+  const tabs = CARD_TABS(lg);
+  const cur = curTab('card', tabs, 'over');
+  const notesN = myNotes.get(key) ? ' ✎' : '';
+  return `${tabStrip('card', tabs.map(([k, l]) => [k, k === 'notes' ? l + notesN : l]), cur)}
+    <div ${paneAttrs('over', cur)}>
+      <section><h4 class="h3">Play style</h4>${style.length ? `<ul class="notes">${style.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Not enough minutes for a profile yet.</div>'}
+        ${p.outlook ? `<div class="small" style="margin-top:8px"><span class="mut">Outlook (RotoWire):</span> ${esc(p.outlook)}</div>` : ''}</section>
+      <section><h4 class="h3">Role on the team</h4><ul class="notes">${role.map(s => `<li>${esc(s)}</li>`).join('')}</ul></section>
+      <section><h4 class="h3">Talking points</h4>${facts.length ? `<ul class="notes">${facts.slice(0, 14).map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : `<div class="small mut">${p.loaded.gl ? 'Nothing notable yet.' : 'Loading…'}</div>`}</section>
+    </div>
+    <div ${paneAttrs('stats', cur)}>
+      <section><h4 class="h3">Season &amp; career averages</h4>${seasonsTable(p, lg)}</section>
+      <section><h4 class="h3">Advanced stats (hover ? for meaning)</h4>${advHTML(p, lg)}</section>
+      <section><h4 class="h3">Recent games</h4>${gamesHTML(p)}</section>
+    </div>
+    ${isCollege(lg) ? `<div ${paneAttrs('comp', cur)}><section><h4 class="h3">Pro comparison</h4>${compHTML(p, lg)}</section></div>` : ''}
+    <div ${paneAttrs('bg', cur)}><section><h4 class="h3">Background &amp; history</h4>${backgroundHTML(p, lg)}</section></div>
+    <div ${paneAttrs('news', cur)}><section><h4 class="h3">Latest news</h4>${newsHTML(p)}</section></div>
+    <div ${paneAttrs('notes', cur)}><section><h4 class="h3">My notes <span class="mut2" style="text-transform:none;letter-spacing:0;font-weight:500">(saved in this browser)</span></h4><textarea class="mynotes" data-key="${esc(key)}" placeholder="Pronunciation, storylines, stats to mention…">${esc(myNotes.get(key))}</textarea>
+      <div class="small" style="margin-top:6px"><a class="link" href="https://www.espn.com/${L(lg).espn}/player/_/id/${p.id}" target="_blank" rel="noopener">ESPN profile</a> · <a class="link" href="#/${lg}/player/${p.id}/${p.teamId}">Open full page</a></div></section></div>`;
 }
 
 /** Wire up a container of cards: expand/collapse, notes autosave. */

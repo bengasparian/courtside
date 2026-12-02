@@ -1,8 +1,8 @@
 // Turns raw ESPN / Wikipedia / data-branch numbers into commentator notes:
 // advanced stats (with what they mean), play style, role, background and talking points.
-import { L, isPro, isCollege, scope, gender } from './league.js?v=e9b657e434';
-import { num, f1, pct, ordinal, normName } from './util.js?v=e9b657e434';
-import { wiki, safe } from './api.js?v=e9b657e434';
+import { L, isPro, isCollege, scope, gender } from './league.js?v=de48f95d5a';
+import { num, f1, pct, ordinal, normName } from './util.js?v=de48f95d5a';
+import { wiki, safe } from './api.js?v=de48f95d5a';
 
 // ---------------------------------------------------------------- glossary (shown next to every advanced stat)
 export const GLOSSARY = {

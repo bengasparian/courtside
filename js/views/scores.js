@@ -1,9 +1,9 @@
-import { isPro, isCollege } from '../league.js?v=e9b657e434';
-import { esc, ymd } from '../util.js?v=e9b657e434';
-import { espn, safe } from '../api.js?v=e9b657e434';
-import { teams } from '../ctx.js?v=e9b657e434';
-import { gameCard } from './common.js?v=e9b657e434';
-import { onLeave } from '../app.js?v=e9b657e434';
+import { isPro, isCollege } from '../league.js?v=de48f95d5a';
+import { esc, ymd } from '../util.js?v=de48f95d5a';
+import { espn, safe } from '../api.js?v=de48f95d5a';
+import { teams } from '../ctx.js?v=de48f95d5a';
+import { gameCard } from './common.js?v=de48f95d5a';
+import { onLeave } from '../app.js?v=de48f95d5a';
 
 export async function render(app, lg, params) {
   const T = await teams(lg);

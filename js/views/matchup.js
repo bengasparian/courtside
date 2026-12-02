@@ -1,14 +1,15 @@
 // Matchup prep (two teams) and single-team pages.
-import { L, isPro, isCollege } from '../league.js?v=e9b657e434';
-import { esc, f1, pct, ordinal, signed, logoFor, fmtDate, fmtTime, num, stars } from '../util.js?v=e9b657e434';
-import { espn, safe } from '../api.js?v=e9b657e434';
-import { state, teams, paint, myNotes, seasonYear, favs, recents, toast, sayName } from '../ctx.js?v=e9b657e434';
-import { teamData, roster, history, teamWiki, scheduleFacts, coachProfile, lastMeeting } from '../teamdata.js?v=e9b657e434';
-import { teamStyle, playStyle, roleNotes, factNotes, GLOSSARY } from '../notes.js?v=e9b657e434';
-import { kpi, q, newsList, rankCls } from './common.js?v=e9b657e434';
-import { cardHTML, bodyHTML, headerLine, wireCards } from './players.js?v=e9b657e434';
-import { onLeave } from '../app.js?v=e9b657e434';
-import { gamedayTab } from './gameday.js?v=e9b657e434';
+import { L, isPro, isCollege } from '../league.js?v=de48f95d5a';
+import { esc, f1, pct, ordinal, signed, logoFor, fmtDate, fmtTime, num, stars } from '../util.js?v=de48f95d5a';
+import { espn, safe } from '../api.js?v=de48f95d5a';
+import { state, teams, paint, myNotes, seasonYear, favs, recents, toast, sayName } from '../ctx.js?v=de48f95d5a';
+import { teamData, roster, history, teamWiki, scheduleFacts, coachProfile, lastMeeting } from '../teamdata.js?v=de48f95d5a';
+import { teamStyle, playStyle, roleNotes, factNotes, GLOSSARY } from '../notes.js?v=de48f95d5a';
+import { kpi, q, newsList, rankCls } from './common.js?v=de48f95d5a';
+import { cardHTML, bodyHTML, headerLine, wireCards } from './players.js?v=de48f95d5a';
+import { onLeave } from '../app.js?v=de48f95d5a';
+import { gamedayTab } from './gameday.js?v=de48f95d5a';
+import { dd } from '../ui.js?v=de48f95d5a';
 
 // ------------------------------------------------------------------------------------------------ single team page
 export async function renderTeam(app, lg, id, params) {
@@ -20,8 +21,8 @@ export async function renderTeam(app, lg, id, params) {
   const tab = params.get('tab') || 'team';
   app.innerHTML = `${teamHeader(team, lg)}
     <div class="tabs noprint">
-      <a href="#/${lg}/team/${id}" class="${tab === 'team' ? 'on' : ''}">Team breakdown</a>
-      <a href="#/${lg}/team/${id}?tab=players" class="${tab === 'players' ? 'on' : ''}">Player notes</a>
+      <a href="#/${lg}/team/${id}" data-tab="team" class="${tab === 'team' ? 'on' : ''}">Team breakdown</a>
+      <a href="#/${lg}/team/${id}?tab=players" data-tab="players" class="${tab === 'players' ? 'on' : ''}">Player notes</a>
       <span class="sp"></span><a href="#/${lg}" class="mut">Compare with another team →</a>
     </div><div id="body"></div>`;
   const body = app.querySelector('#body');
@@ -47,17 +48,30 @@ export async function render(app, lg, aId, bId, tab) {
   paint(root, A, 'a'); paint(root, B, 'b');
   paint(root, tab === 'b' || tab === 'b-players' ? B : A, 'acc');
   const base = `#/${lg}/matchup/${aId}/${bId}`;
-  const tabs = [['gameday', '⚡ Game Day'], ['overview', 'Matchup'], ['a', `<img src="${esc(logoFor(A, state.theme))}" alt="">${esc(A.abbr)} team`], ['a-players', `${esc(A.abbr)} players`],
-    ['b', `<img src="${esc(logoFor(B, state.theme))}" alt="">${esc(B.abbr)} team`], ['b-players', `${esc(B.abbr)} players`], ['board', 'Spotting board']];
+  const swapTab = ({ a: 'b', b: 'a', 'a-players': 'b-players', 'b-players': 'a-players' })[tab] || tab;
+  const tabLink = (k, l, extra = '') => `<a href="${base}/${k}" data-tab="${k}" class="${tab === k ? 'on' : ''}"${extra}>${l}</a>`;
+  const teamMenu = (t, k) => dd(`<img src="${esc(logoFor(t, state.theme))}" alt="">${esc(t.abbr)}`,
+    `<a href="${base}/${k}" data-tab="${k}" class="${tab === k ? 'on' : ''}" role="menuitem"><b>Team breakdown</b><span>Stats, style, schedule, history, coach, news</span></a>
+     <a href="${base}/${k}-players" data-tab="${k}-players" class="${tab === `${k}-players` ? 'on' : ''}" role="menuitem"><b>Player notes</b><span>Full card for every player</span></a>
+     <a href="#/${lg}/team/${t.id}" role="menuitem"><b>Open team page</b><span>${esc(t.name)}</span></a>`, { cls: 'tabdd' });
+  const opts = sel => T.list.slice().sort((x, y) => x.name.localeCompare(y.name)).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  const change = dd('Change teams', `<label>Away team<select id="chA">${opts(A.id)}</select></label><label>Home team<select id="chB">${opts(B.id)}</select></label>
+    <div class="row" style="padding:6px;gap:6px"><button type="button" class="btn sm pri" id="chGo">Open matchup</button><a class="btn sm" href="${`#/${lg}/matchup/${bId}/${aId}/${swapTab}`}" title="Swap home/away">⇄ Swap home/away</a></div>`, { cls: 'change', align: 'right', title: 'Pick different teams without leaving this page' });
   app.innerHTML = `
     <div class="mh ${tab === 'gameday' ? 'slim' : ''}">
       <a class="side a" href="#/${lg}/team/${A.id}"><img class="logo" src="${esc(A.logo)}" alt=""><div><div class="nm">${esc(A.name)}</div><div class="sub" id="subA">&nbsp;</div></div></a>
       <div class="mid" id="mid"><div class="tiny" style="opacity:.7">MATCHUP</div><div class="big">${esc(A.abbr)} @ ${esc(B.abbr)}</div><div class="tiny" id="midInfo" style="opacity:.8"></div></div>
       <a class="side b" href="#/${lg}/team/${B.id}"><div><div class="nm">${esc(B.name)}</div><div class="sub" id="subB">&nbsp;</div></div><img class="logo" src="${esc(B.logo)}" alt=""></a>
     </div>
-    <div class="tabs noprint">${tabs.map(([k, l]) => `<a href="${base}/${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}<span class="sp"></span><a class="mut" href="${`#/${lg}/matchup/${bId}/${aId}/${({ a: 'b', b: 'a', 'a-players': 'b-players', 'b-players': 'a-players' })[tab] || tab}`}" title="Swap home/away">⇄</a></div>
+    <div class="tabs noprint">${tabLink('gameday', '⚡ Game Day')}${tabLink('overview', 'Preview')}${teamMenu(A, 'a')}${teamMenu(B, 'b')}${tabLink('board', 'Spotting board')}
+      <span class="sp"></span>${change}<a class="mut" href="${`#/${lg}/matchup/${bId}/${aId}/${swapTab}`}" title="Swap home/away">⇄</a></div>
     <div id="body"></div>`;
   const body = app.querySelector('#body');
+  app.querySelectorAll('.tabdd').forEach(d => { if (d.querySelector('.dd-m a.on')) d.querySelector('.dd-b').classList.add('cur'); });
+  app.querySelector('#chGo').addEventListener('click', () => {
+    const a = app.querySelector('#chA').value, b = app.querySelector('#chB').value;
+    if (a && b && a !== b) location.hash = `#/${lg}/matchup/${a}/${b}/${tab === 'a' || tab === 'b' || tab.endsWith('players') ? 'gameday' : tab}`;
+  });
   // header subtitles
   Promise.all([teamData(lg, A), teamData(lg, B)]).then(([da, db]) => {
     app.querySelector('#subA').innerHTML = subLine(da, lg);
@@ -137,15 +151,18 @@ async function teamTab(body, team, lg) {
   const upcoming = d.events.filter(e => e.state !== 'post');
   const facts = scheduleFacts(d.events, team, lg);
 
+  const SECS = [['all', 'Everything'], ['stats', 'Stats & style'], ['sched', 'Schedule & results'], ['history', 'History & facts'], ['people', 'Coach, roster & injuries'], ['news', 'News & my notes']];
+  const sec0 = (() => { try { return localStorage.getItem('cs-ui-teamsec') || 'all'; } catch { return 'all'; } })();
   body.innerHTML = `
+  <div class="subtabs noprint" id="secTabs" role="tablist">${SECS.map(([k, l]) => `<button type="button" data-sec-btn="${k}" class="${k === sec0 ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="grid g-side">
     <div class="grid" style="align-content:start">
-      <div class="card"><div class="row"><h3 class="h3" style="margin:0">Team stats</h3><span class="sp"></span><span class="small mut">${n ? `ranks among ${n} ${isPro(lg) ? L(lg).name : 'D-I'} teams` : ''}</span></div>
+      <div class="card" data-sec="stats"><div class="row"><h3 class="h3" style="margin:0">Team stats</h3><span class="sp"></span><span class="small mut">${n ? `ranks among ${n} ${isPro(lg) ? L(lg).name : 'D-I'} teams` : ''}</span></div>
         <div class="kpis" style="margin-top:8px">
           ${K('PPG', r.ppg, 'ppg')}${K('Opp PPG', r.oppg, 'oppg')}${K('RPG', r.rpg, 'rpg')}${K('APG', r.apg, 'apg')}${K('SPG', r.spg, 'spg')}${K('BPG', r.bpg, 'bpg')}
           ${K('TOV', r.tpg, 'tpg')}${K('FG%', r.fgp, 'fgp', null, pct)}${K('3P%', r.tpp, 'tpp', null, pct)}${K('FT%', r.ftp, 'ftp', null, pct)}${K('3PM', r.tpm, 'tpm')}${K('OREB', r.orpg, 'orpg')}
         </div></div>
-      <div class="card"><h3 class="h3">Advanced stats</h3>
+      <div class="card" data-sec="stats"><h3 class="h3">Advanced stats</h3>
         <div class="kpis">
           ${K('ORtg', r.ortg, 'ortg', 'ortg')}${K('DRtg', r.drtg, 'drtg', 'drtg')}${K('Net Rtg', r.net, 'net', 'net', signed)}${K('Pace', r.pace, 'pace', 'pace')}
           ${K('eFG%', r.efg, 'efg', 'efg', pct)}${K('TS%', r.ts, 'ts', 'ts', pct)}${K('TOV%', r.tovPct, 'tovPct', 'tovPct')}${K('3PA rate', r.tpaRate, 'tpaRate', 'tpar', v => pct(v, 0))}
@@ -153,24 +170,32 @@ async function teamTab(body, team, lg) {
           ${d.bpi ? kpi('BPI', signed(d.bpi.bpi), { rank: d.bpi.bpirank, n: Object.keys(d.bpiAll).length, gloss: 'bpi' }) + kpi('BPI Off', signed(d.bpi.bpioffense), { rank: d.bpi.bpioffenserank, n: Object.keys(d.bpiAll).length }) + kpi('BPI Def', signed(d.bpi.bpidefense), { rank: d.bpi.bpidefenserank, n: Object.keys(d.bpiAll).length }) : ''}
         </div>
         <div class="src">Ratings use the standard box-score possession estimate (FGA − OREB + TOV + 0.44×FTA). League ranks refresh every few hours; BPI is ESPN's.</div></div>
-      <div class="card"><h3 class="h3">Play style</h3>${style.length ? `<ul class="notes">${style.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Not enough games yet for a style profile.</div>'}</div>
-      <div class="card"><h3 class="h3">Outlook &amp; implications</h3><div id="outlook">${outlookHTML(d, lg, team)}</div></div>
-      <div class="grid g2">
+      <div class="card" data-sec="stats"><h3 class="h3">Play style</h3>${style.length ? `<ul class="notes">${style.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Not enough games yet for a style profile.</div>'}</div>
+      <div class="card" data-sec="stats"><h3 class="h3">Outlook &amp; implications</h3><div id="outlook">${outlookHTML(d, lg, team)}</div></div>
+      <div class="grid g2" data-sec="sched">
         <div class="card flush"><div class="card-h"><h3 class="h3">Recent games</h3><span class="small mut">${done.length ? `${done.filter(e => e.win).length}-${done.filter(e => !e.win).length}` : ''}</span></div>${gamesTable(done.slice(-10).reverse(), lg, true)}</div>
         <div class="card flush"><div class="card-h"><h3 class="h3">Upcoming schedule</h3></div>${gamesTable(upcoming.slice(0, 10), lg, false)}</div>
       </div>
-      <div class="card" id="hist"><h3 class="h3">History &amp; recent success</h3><div class="loading"></div></div>
+      <div class="card" id="hist" data-sec="history"><h3 class="h3">History &amp; recent success</h3><div class="loading"></div></div>
     </div>
     <div class="grid" style="align-content:start">
-      <div class="card"><h3 class="h3">Interesting facts</h3>${facts.length ? `<ul class="notes">${facts.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Facts appear once games are played.</div>'}<div id="wikiFacts"></div></div>
-      <div class="card" id="coachCard"><h3 class="h3">Head coach</h3><div class="loading"></div></div>
-      <div class="card" id="inj"><h3 class="h3">Injury report</h3><div class="loading"></div></div>
-      <div class="card" id="rosterMini"><h3 class="h3">Roster</h3><div class="loading"></div></div>
-      <div class="card"><h3 class="h3">Team news</h3>${newsList(d.news, { limit: 6 })}</div>
-      <div class="card"><h3 class="h3">My team notes</h3><textarea class="mynotes" data-key="${lg}:team:${team.id}" placeholder="Storylines, pronunciations, stats to mention…">${esc(myNotes.get(`${lg}:team:${team.id}`))}</textarea></div>
+      <div class="card" data-sec="history"><h3 class="h3">Interesting facts</h3>${facts.length ? `<ul class="notes">${facts.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<div class="small mut">Facts appear once games are played.</div>'}<div id="wikiFacts"></div></div>
+      <div class="card" id="coachCard" data-sec="people"><h3 class="h3">Head coach</h3><div class="loading"></div></div>
+      <div class="card" id="inj" data-sec="people"><h3 class="h3">Injury report</h3><div class="loading"></div></div>
+      <div class="card" id="rosterMini" data-sec="people"><h3 class="h3">Roster</h3><div class="loading"></div></div>
+      <div class="card" data-sec="news"><h3 class="h3">Team news</h3>${newsList(d.news, { limit: 6 })}</div>
+      <div class="card" data-sec="news"><h3 class="h3">My team notes</h3><textarea class="mynotes" data-key="${lg}:team:${team.id}" placeholder="Storylines, pronunciations, stats to mention…">${esc(myNotes.get(`${lg}:team:${team.id}`))}</textarea></div>
     </div>
   </div>`;
   body.querySelector('textarea.mynotes').addEventListener('input', e => myNotes.set(e.target.dataset.key, e.target.value));
+  const showSec = k => {
+    body.querySelectorAll('[data-sec-btn]').forEach(b => b.classList.toggle('on', b.dataset.secBtn === k));
+    body.querySelectorAll('[data-sec]').forEach(el => { el.hidden = !(k === 'all' || el.dataset.sec === k); });
+    body.querySelector('.g-side')?.classList.toggle('one', k !== 'all');
+    try { localStorage.setItem('cs-ui-teamsec', k); } catch { /* ignore */ }
+  };
+  body.querySelector('#secTabs').addEventListener('click', e => { const b = e.target.closest('[data-sec-btn]'); if (b) showSec(b.dataset.secBtn); });
+  showSec(sec0);
   // history + wiki
   (async () => {
     const [h, w] = await Promise.all([history(lg, team.id, d.year, 5), teamWiki(team, lg)]);
@@ -496,7 +521,7 @@ function boardTab(body, A, B, lg) {
           const bits = [p.posName || p.pos, p.ht, isCollege(lg) ? p.exp : (p.expStr || p.exp), p.recruit?.hs || p.wiki?.hs || '', isPro(lg) ? (p.college || '') : (p.birthPlace || '')].filter(Boolean);
           const ps = playStyle(p, lg).filter(x => !x.startsWith('('));
           const note = [ps[0], ps[1], factNotes(p, ros.players, lg, { wiki: p.wiki })[0], roleNotes(p, ros.players, lg)[0]].filter(Boolean).slice(0, 2).join(' ');
-          const extra = [p.injury ? `⚕ ${p.injury}` : '', p.recruit?.stars ? `${stars(p.recruit.stars)} #${p.recruit.rank || '–'} (${p.recruit.cls})` : '', (p.portal?.[0]?.from || p.transferFrom) ? `Transfer: ${p.portal?.[0]?.from || p.transferFrom}` : '', p.mock ? `Mock #${p.mock.pick}` : '', p.comp?.comps?.[0] ? `Comp: ${p.comp.comps[0].headline}` : ''].filter(Boolean).join(' · ');
+          const extra = [p.injury ? `⚕ ${p.injury}` : '', p.recruit?.stars ? `${stars(p.recruit.stars)} #${p.recruit.rank || '–'} (${p.recruit.cls})` : '', (p.portal?.[0]?.from || p.transferFrom) ? `Transfer: ${p.portal?.[0]?.from || p.transferFrom}` : '', p.mock ? `Mock #${p.mock.pick}` : '', p.scout?.length ? `Scouts: ${p.scout[0].comps.join(' / ')}` : '', p.comp?.comps?.[0] ? `Comp: ${p.comp.comps[0].headline}` : ''].filter(Boolean).join(' · ');
           const my = myNotes.get(`${lg}:${p.id}`);
           const say = sayName(p, lg);
           return `<div class="pl"><div class="n">${esc(p.jersey ?? '')}</div><div><div class="nm">${esc(p.name)}${say ? ` <span class="gd-say">🔊 ${esc(say)}</span>` : ''} <span class="mut" style="font-weight:500">${esc(bits.join(' · '))}</span></div><div class="ln">${esc(line)}${extra ? ' · ' + esc(extra) : ''}</div></div><div class="nt">${esc(note)}${my ? ` <b>✎ ${esc(my)}</b>` : ''}</div></div>`;

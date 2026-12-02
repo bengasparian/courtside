@@ -1,8 +1,8 @@
-import { L, isPro, isCollege } from '../league.js?v=e9b657e434';
-import { esc, logoFor, ymd } from '../util.js?v=e9b657e434';
-import { espn, repo, safe } from '../api.js?v=e9b657e434';
-import { state, teams, favs, recents } from '../ctx.js?v=e9b657e434';
-import { gameCard, newsList, gameStatus } from './common.js?v=e9b657e434';
+import { L, isPro, isCollege } from '../league.js?v=de48f95d5a';
+import { esc, logoFor, ymd } from '../util.js?v=de48f95d5a';
+import { espn, repo, safe } from '../api.js?v=de48f95d5a';
+import { state, teams, favs, recents } from '../ctx.js?v=de48f95d5a';
+import { gameCard, newsList, gameStatus } from './common.js?v=de48f95d5a';
 
 export async function render(app, lg) {
   const T = await teams(lg);

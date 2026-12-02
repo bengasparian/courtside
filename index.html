@@ -10,31 +10,29 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=e9b657e434">
+  <link rel="stylesheet" href="css/app.css?v=de48f95d5a">
   <script>
-    try { document.documentElement.dataset.theme = localStorage.getItem('cs-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch (e) {}
+    try { document.documentElement.dataset.theme = localStorage.getItem('cs-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); if (localStorage.getItem('cs-ui-focus') === '1') document.documentElement.classList.add('focus'); } catch (e) {}
   </script>
 </head>
 <body>
   <header class="top">
     <div class="top-in">
       <a class="brand" href="#/"><span class="dot"></span>Courtside</a>
-      <div class="seg" id="leagueSeg" role="tablist" aria-label="League">
-        <button data-lg="nba" title="NBA">NBA</button>
-        <button data-lg="wnba" title="WNBA">WNBA</button>
-        <button data-lg="cbb" title="Men's college basketball">NCAA M</button>
-        <button data-lg="wcbb" title="Women's college basketball">NCAA W</button>
-      </div>
-      <nav class="nav" id="nav"></nav>
+      <div id="lgDD"></div>
+      <nav class="nav" id="nav" aria-label="Sections"></nav>
       <div class="top-r">
         <div class="search"><input id="q" placeholder="Search teams or players" autocomplete="off" aria-label="Search"><div class="res hidden" id="qres"></div></div>
-        <button class="iconbtn" id="themeBtn" title="Switch light / dark mode" aria-label="Switch light or dark mode">◐</button>
+        <div id="myDD"></div>
+        <div id="toolsDD"></div>
+        <button class="iconbtn" id="themeBtn" title="Switch light / dark mode (t)" aria-label="Switch light or dark mode">◐</button>
       </div>
     </div>
     <div class="ticker"><div class="ticker-in" id="ticker"></div></div>
   </header>
+  <button class="focusx noprint" id="focusX" title="Show the site header again (z)">Exit focus mode</button>
   <main id="app"><div class="loading">Loading…</div></main>
   <div class="foot noprint" id="foot"></div>
-  <script type="module" src="js/app.js?v=e9b657e434"></script>
+  <script type="module" src="js/app.js?v=de48f95d5a"></script>
 </body>
 </html>

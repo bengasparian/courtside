@@ -1,11 +1,11 @@
 // College hub: polls & rankings, conferences, March Madness projections, transfer portal, draft prospects.
-import { esc, f1, pct, ordinal, signed, logoFor, stars, ymd, fmtDate } from '../util.js?v=e9b657e434';
-import { espn, repo, safe } from '../api.js?v=e9b657e434';
-import { state, teams, seasonYear } from '../ctx.js?v=e9b657e434';
-import { newsList, teamCell, q, sortable } from './common.js?v=e9b657e434';
-import { draftView } from './nbahub.js?v=e9b657e434';
-import { netFor, netIsCurrent } from '../teamdata.js?v=e9b657e434';
-import { L, draftLeague } from '../league.js?v=e9b657e434';
+import { esc, f1, pct, ordinal, signed, logoFor, stars, ymd, fmtDate } from '../util.js?v=de48f95d5a';
+import { espn, repo, safe } from '../api.js?v=de48f95d5a';
+import { state, teams, seasonYear } from '../ctx.js?v=de48f95d5a';
+import { newsList, teamCell, q, sortable } from './common.js?v=de48f95d5a';
+import { draftView } from './nbahub.js?v=de48f95d5a';
+import { netFor, netIsCurrent } from '../teamdata.js?v=de48f95d5a';
+import { L, draftLeague } from '../league.js?v=de48f95d5a';
 
 let T, CL = 'cbb';
 export async function render(app, view, params, lg = 'cbb') {

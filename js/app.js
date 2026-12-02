@@ -1,9 +1,10 @@
 // Router, header (league switch, nav, live ticker, search, theme).
-import { L, isPro, isCollege, LEAGUES, LEAGUE_KEYS } from './league.js?v=e9b657e434';
-import { $, esc, debounce, logoFor, ymd, normName } from './util.js?v=e9b657e434';
-import { espn, safe, repo } from './api.js?v=e9b657e434';
-import { state, teams, unpaint, meta } from './ctx.js?v=e9b657e434';
-import { gameStatus, awayHome } from './views/common.js?v=e9b657e434';
+import { L, isPro, isCollege, LEAGUES, LEAGUE_KEYS } from './league.js?v=de48f95d5a';
+import { $, esc, debounce, logoFor, ymd, normName } from './util.js?v=de48f95d5a';
+import { espn, safe, repo } from './api.js?v=de48f95d5a';
+import { state, teams, unpaint, meta, favs, recents } from './ctx.js?v=de48f95d5a';
+import { dd, zoom, applyZoom, focusMode } from './ui.js?v=de48f95d5a';
+import { gameStatus, awayHome } from './views/common.js?v=de48f95d5a';
 
 const app = $('#app');
 let cleanup = [];
@@ -19,6 +20,9 @@ const GLOBAL_KEYS = [
   ['s', 'Scores', () => { location.hash = `#/${state.lg}/scores`; }],
   ['q', 'Search teams and players', () => { $('#q').focus(); }],
   ['t', 'Light / dark mode', () => $('#themeBtn').click()],
+  ['z', 'Focus mode: hide the site header to give the notes the whole screen', () => focusMode()],
+  ['+ −', 'Bigger / smaller text (0 resets)', null],
+  ['m', 'Open My games (favorites and recent matchups)', () => openMenu('#myDD')],
   ['[ ]', 'Previous / next tab', null],
   ['g', 'Game Day tab (on a matchup)', () => { const m = /#\/(\w+)\/matchup\/(\d+)\/(\d+)/.exec(location.hash); if (m) location.hash = `#/${m[1]}/matchup/${m[2]}/${m[3]}/gameday`; }],
   ['x', 'Swap home and away (on a matchup)', () => { const sw = document.querySelector('.tabs a[title="Swap home/away"]'); if (sw) sw.click(); }],
@@ -48,23 +52,30 @@ document.addEventListener('keydown', e => {
   const pk = pageKeys.find(([k]) => k === e.key);
   if (pk && pk[2]) { e.preventDefault(); pk[2](); return; }
   if (/^[1-4]$/.test(e.key)) { setLeague(LEAGUE_KEYS[+e.key - 1]); return; }
+  if (e.key === '+' || e.key === '=') { zoom(1); return; }
+  if (e.key === '-' || e.key === '_') { zoom(-1); return; }
+  if (e.key === '0') { zoom(0); return; }
   if (e.key === '[' || e.key === ']') {
-    const tabs = [...document.querySelectorAll('.tabs a')].filter(a => !a.title);
+    let tabs = [...document.querySelectorAll('.tabs [data-tab]')];
+    if (!tabs.length) tabs = [...document.querySelectorAll('.tabs a')].filter(a => !a.title && !a.closest('.dd'));
     const i = tabs.findIndex(a => a.classList.contains('on'));
     const n = tabs[i + (e.key === ']' ? 1 : -1)];
-    if (n) n.click();
+    if (n) location.hash = n.getAttribute('href');
     return;
   }
   const g = GLOBAL_KEYS.find(([k]) => k === e.key);
   if (g && g[2]) { e.preventDefault(); g[2](); }
 });
 
+// Header navigation: plain links plus grouped drop-down menus. [view, label, description]
 const NAV = {
-  nba: [['', 'Matchup prep'], ['scores', 'Scores'], ['league', 'Around the NBA'], ['standings', 'Standings'], ['draft', 'Draft']],
-  wnba: [['', 'Matchup prep'], ['scores', 'Scores'], ['league', 'Around the WNBA'], ['standings', 'Standings'], ['draft', 'Draft']],
-  cbb: [['', 'Matchup prep'], ['scores', 'Scores'], ['league', 'Rankings & news'], ['conferences', 'Conferences'], ['madness', 'March Madness'], ['portal', 'Transfer portal'], ['draft', 'NBA draft']],
-  wcbb: [['', 'Matchup prep'], ['scores', 'Scores'], ['league', 'Rankings & news'], ['conferences', 'Conferences'], ['madness', 'March Madness'], ['portal', 'Transfer portal'], ['draft', 'WNBA draft']],
+  nba: [['', 'Matchup prep'], ['scores', 'Scores'], { label: 'League', items: [['league?tab=phase', 'Season phase', 'NBA Cup, All-Star, playoff race: whatever is happening now'], ['league?tab=power', 'Power rankings'], ['league?tab=news', 'Around the NBA', 'Top stories from every team'], ['league?tab=leaders', 'Stat leaders'], ['standings', 'Standings']] }, ['draft', 'Draft']],
+  wnba: [['', 'Matchup prep'], ['scores', 'Scores'], { label: 'League', items: [['league?tab=phase', 'Season phase', 'Playoff race, Commissioner’s Cup, offseason'], ['league?tab=power', 'Power rankings'], ['league?tab=news', 'Around the WNBA', 'Top stories from every team'], ['league?tab=leaders', 'Stat leaders'], ['standings', 'Standings']] }, ['draft', 'Draft']],
+  cbb: [['', 'Matchup prep'], ['scores', 'Scores'], { label: 'Rankings', items: [['league?tab=polls', 'AP & Coaches polls'], ['league?tab=bpi', 'ESPN BPI'], ['league?tab=net', 'NET rankings', 'The NCAA selection committee’s metric'], ['league?tab=leaders', 'National stat leaders'], ['conferences', 'Conference standings'], ['league?tab=news', 'News']] }, ['madness', 'March Madness'], { label: 'Players', items: [['portal', 'Transfer portal'], ['draft', 'NBA draft outlook', 'Mock draft and big board']] }],
+  wcbb: [['', 'Matchup prep'], ['scores', 'Scores'], { label: 'Rankings', items: [['league?tab=polls', 'AP & Coaches polls'], ['league?tab=bpi', 'Power ratings'], ['league?tab=net', 'NET rankings', 'The NCAA selection committee’s metric'], ['league?tab=leaders', 'National stat leaders'], ['conferences', 'Conference standings'], ['league?tab=news', 'News']] }, ['madness', 'March Madness'], { label: 'Players', items: [['portal', 'Transfer portal'], ['draft', 'WNBA draft outlook', 'Mock draft']] }],
 };
+const LG_LABEL = { nba: ['NBA', 'NBA'], wnba: ['WNBA', 'WNBA'], cbb: ['NCAA M', 'NCAA men’s'], wcbb: ['NCAA W', 'NCAA women’s'] };
+function openMenu(sel) { const b = document.querySelector(`${sel} [data-dd]`); if (b) b.click(); }
 
 function parse() {
   const h = location.hash.replace(/^#\/?/, '');
@@ -91,14 +102,14 @@ async function route() {
   app.innerHTML = '<div class="loading">Loading…</div>';
   window.scrollTo(0, 0);
   try {
-    if (view === '') (await import('./views/home.js?v=e9b657e434')).render(app, lg);
-    else if (view === 'matchup') (await import('./views/matchup.js?v=e9b657e434')).render(app, lg, parts[2], parts[3], parts[4] || 'gameday', params);
-    else if (view === 'team') (await import('./views/matchup.js?v=e9b657e434')).renderTeam(app, lg, parts[2], params);
-    else if (view === 'game') (await import('./views/game.js?v=e9b657e434')).render(app, lg, parts[2]);
-    else if (view === 'scores') (await import('./views/scores.js?v=e9b657e434')).render(app, lg, params);
-    else if (view === 'player') (await import('./views/players.js?v=e9b657e434')).renderPage(app, lg, parts[2], parts[3]);
-    else if (isPro(lg)) (await import('./views/nbahub.js?v=e9b657e434')).render(app, view, params, lg);
-    else (await import('./views/cbbhub.js?v=e9b657e434')).render(app, view, params, lg);
+    if (view === '') (await import('./views/home.js?v=de48f95d5a')).render(app, lg);
+    else if (view === 'matchup') (await import('./views/matchup.js?v=de48f95d5a')).render(app, lg, parts[2], parts[3], parts[4] || 'gameday', params);
+    else if (view === 'team') (await import('./views/matchup.js?v=de48f95d5a')).renderTeam(app, lg, parts[2], params);
+    else if (view === 'game') (await import('./views/game.js?v=de48f95d5a')).render(app, lg, parts[2]);
+    else if (view === 'scores') (await import('./views/scores.js?v=de48f95d5a')).render(app, lg, params);
+    else if (view === 'player') (await import('./views/players.js?v=de48f95d5a')).renderPage(app, lg, parts[2], parts[3]);
+    else if (isPro(lg)) (await import('./views/nbahub.js?v=de48f95d5a')).render(app, view, params, lg);
+    else (await import('./views/cbbhub.js?v=de48f95d5a')).render(app, view, params, lg);
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div class="err">Something went wrong loading this page: ${esc(e.message || e)}. Try refreshing; data sources occasionally hiccup.</div>`;
@@ -107,14 +118,60 @@ async function route() {
 
 function renderNav(view) {
   const lg = state.lg;
-  $('#nav').innerHTML = NAV[lg].map(([v, label]) => `<a href="#/${lg}${v ? '/' + v : ''}" class="${v === view || (v === '' && ['matchup', 'team', 'player'].includes(view)) ? 'on' : ''}">${label}</a>`).join('');
-  document.querySelectorAll('#leagueSeg button').forEach(b => b.classList.toggle('on', b.dataset.lg === lg));
+  const { parts, params } = parse();
+  const cur = view + (view === 'league' ? `?tab=${params.get('tab') || (isPro(lg) ? 'phase' : 'polls')}` : '');
+  const isOn = v => v === cur || v === view || (v === '' && ['', 'matchup', 'team', 'player'].includes(view));
+  void parts;
+  $('#nav').innerHTML = NAV[lg].map(item => {
+    if (Array.isArray(item)) return `<a href="#/${lg}${item[0] ? '/' + item[0] : ''}" class="${isOn(item[0]) ? 'on' : ''}">${item[1]}</a>`;
+    const on = item.items.some(([v]) => isOn(v));
+    return dd(item.label, item.items.map(([v, l, d]) => `<a href="#/${lg}/${v}" class="${isOn(v) ? 'on' : ''}" role="menuitem"><b>${esc(l)}</b>${d ? `<span>${esc(d)}</span>` : ''}</a>`).join(''), { cls: `navdd ${on ? 'on' : ''}` });
+  }).join('');
+  renderLeagueMenu();
 }
+
+function renderLeagueMenu() {
+  const lg = state.lg;
+  $('#lgDD').innerHTML = dd(`<span class="lgpill">${LG_LABEL[lg][0]}</span>`, LEAGUE_KEYS.map((k, i) => `<button type="button" data-lg="${k}" class="${k === lg ? 'on' : ''}" role="menuitemradio" aria-checked="${k === lg}"><b>${LG_LABEL[k][1]}</b><span>${esc(LEAGUES[k].name)} · shortcut <kbd>${i + 1}</kbd></span></button>`).join(''), { cls: 'lgdd', title: 'Switch league (1–4)' });
+}
+$('#lgDD').addEventListener('click', e => { const b = e.target.closest('[data-lg]'); if (b) setLeague(b.dataset.lg); });
+
+// "My games": favorite teams and recent matchups, built when opened
+$('#myDD').innerHTML = dd('★ My games', '<div class="dd-load">Loading…</div>', { align: 'right', title: 'Favorites and recent matchups (m)' });
+$('#myDD').addEventListener('ddopen', async () => {
+  const lg = state.lg;
+  const T = await teams(lg);
+  const f = favs.list(lg).map(id => T.byId[id]).filter(Boolean);
+  const r = recents.list(lg).filter(x => T.byId[x.a] && T.byId[x.b]);
+  const img = t => `<img src="${esc(logoFor(t, state.theme))}" alt="">`;
+  $('#myDD .dd-m').innerHTML = `<div class="dd-h">Recent matchups</div>${r.length ? r.map(x => `<a href="#/${lg}/matchup/${x.a}/${x.b}/gameday" role="menuitem"><b>${img(T.byId[x.a])}${esc(T.byId[x.a].abbr)} @ ${img(T.byId[x.b])}${esc(T.byId[x.b].abbr)}</b><span>Game Day view</span></a>`).join('') : '<div class="dd-load">Matchups you open show up here.</div>'}
+    <div class="dd-h">Favorite teams</div>${f.length ? f.map(t => `<a href="#/${lg}/team/${t.id}" role="menuitem"><b>${img(t)}${esc(t.name)}</b></a>`).join('') : '<div class="dd-load">Tap ☆ on a team page to add favorites.</div>'}`;
+});
+
+// "Tools": text size, focus mode, theme, shortcuts, print
+$('#toolsDD').innerHTML = dd('⚙ View', `
+  <div class="dd-row" data-keep><span>Text size</span><span class="sp"></span><button type="button" class="btn sm" data-z="-1" data-keep title="Smaller (−)">A−</button><b data-zoomlabel>100%</b><button type="button" class="btn sm" data-z="1" data-keep title="Bigger (+)">A+</button></div>
+  <button type="button" data-act="focus" data-keep><b>Focus mode <span class="chip" data-focuslabel>Off</span></b><span>Hides the site header and team banners. Shortcut <kbd>z</kbd></span></button>
+  <button type="button" data-act="theme"><b>Light / dark mode</b><span>Shortcut <kbd>t</kbd></span></button>
+  <button type="button" data-act="keys"><b>Keyboard shortcuts</b><span>Shortcut <kbd>?</kbd></span></button>
+  <button type="button" data-act="print"><b>Print this page</b><span>Prints the notes without menus</span></button>`, { align: 'right', title: 'Text size, focus mode and more' });
+$('#toolsDD').addEventListener('click', e => {
+  const z = e.target.closest('[data-z]');
+  if (z) { zoom(+z.dataset.z); return; }
+  const a = e.target.closest('[data-act]')?.dataset.act;
+  if (a === 'focus') focusMode();
+  else if (a === 'theme') $('#themeBtn').click();
+  else if (a === 'keys') help();
+  else if (a === 'print') setTimeout(() => window.print(), 50);
+});
+$('#focusX').addEventListener('click', () => focusMode(false));
+applyZoom();
+focusMode(document.documentElement.classList.contains('focus'));
 
 function setLeague(lg, go = true) {
   state.lg = lg;
   try { localStorage.setItem('cs-lg', lg); } catch { /* ignore */ }
-  document.querySelectorAll('#leagueSeg button').forEach(b => b.classList.toggle('on', b.dataset.lg === lg));
+  renderLeagueMenu();
   ticker();
   if (go) location.hash = `#/${lg}`;
 }
@@ -182,7 +239,6 @@ $('#themeBtn').addEventListener('click', () => {
   try { localStorage.setItem('cs-theme', next); } catch { /* ignore */ }
   route(); ticker();
 });
-document.querySelectorAll('#leagueSeg button').forEach(b => b.addEventListener('click', () => setLeague(b.dataset.lg)));
 
 // ---------- footer: data freshness
 (async () => {
@@ -191,7 +247,9 @@ document.querySelectorAll('#leagueSeg button').forEach(b => b.addEventListener('
   $('#foot').innerHTML = `Live data: ESPN (scores, rosters, stats, news) · League tables refreshed every 2 hours (last: ${built}) · Background: Wikipedia · Recruiting &amp; portal: On3 · Draft: Tankathon · NET: NCAA.<br>Notes you type are saved only in this browser. <a href="https://github.com/bengasparian/courtside">Source</a>`;
 })();
 
-const setTopH = () => document.documentElement.style.setProperty('--toph', ($('.top')?.offsetHeight || 98) + 'px');
+// height of the sticky header, in the page's zoomed units, so sticky bars sit right under it
+const setTopH = () => { const h = $('.top')?.offsetHeight ?? 98; const z = +getComputedStyle(document.documentElement).getPropertyValue('--z') || 1; document.documentElement.style.setProperty('--toph', (h / z) + 'px'); };
+window.__csTopH = setTopH;
 try { new ResizeObserver(setTopH).observe($('.top')); } catch { window.addEventListener('resize', setTopH); }
 setTopH();
 window.addEventListener('hashchange', route);

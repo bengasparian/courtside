@@ -947,6 +947,135 @@ def college_comps(key):
     save(f"{key}/leaders.json", {"categories": cats, "qualified": f"{need}+ games, 15+ minutes per game"})
 
 
+# ------------------------------------------------------------------------------------------------- scout comparisons
+# Human comparisons written by scouts/analysts. Only the player -> comparison name, the label and a link back to the
+# source article are kept (never the article text). Known articles are listed here; new ones are found automatically
+# from ESPN's news feeds (headlines mentioning comps/comparisons) and from CBS Sports' mock draft.
+SCOUT_ARTICLES = {
+    "cbb": [
+        "https://www.espn.com/mens-college-basketball/story/_/id/45646549/boys-high-school-basketball-recruiting-class-2026-players-comparisons-nba-barnes-hart-harden",
+        "https://www.espn.com/mens-college-basketball/story/_/id/49277838/mens-college-basketball-recruiting-class-2027-comparisons-nba-players-trae-young-kawhi-leonard",
+    ],
+    "wcbb": [
+        "https://www.espn.com/womens-college-basketball/story/_/id/45696539/girls-basketball-recruiting-college-comparisons-top-2026-players",
+    ],
+}
+SUFFIX = {"jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "v"}
+COMP_LABEL = re.compile(
+    r"<(?:strong|b)>\s*((?:NBA|WNBA|College|Pro|Player|High[- ]end|Low[- ]end|Best[- ]case|Worst[- ]case)"
+    r"(?:\s+(?:player\s+)?comp(?:arison)?s?)?)\s*:?\s*</(?:strong|b)>\s*:?\s*(.*?)</(?:p|div|li)>", re.I | re.S)
+
+
+def strip_tags(h):
+    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", "", h or ""))).strip()
+
+
+def split_comps(val_html):
+    """'<a player>Scottie Barnes</a>, <a team>Toronto Raptors</a>' -> ['Scottie Barnes']; plain 'A, B' -> ['A', 'B']."""
+    v = re.sub(r",?\s*<a[^>]*data-clubhouse-guid[^>]*>.*?</a>", "", val_html, flags=re.S)  # drop team links
+    v = re.sub(r",?\s*<a[^>]*/(?:team|clubhouse)/[^>]*>.*?</a>", "", v, flags=re.S)
+    text = strip_tags(v)
+    text = re.split(r"(?<=[a-z\)])\.\s", text)[0]  # first sentence only
+    out = []
+    for p in (x.strip() for x in text.split(",")):
+        if not p:
+            continue
+        if out and p.lower() in SUFFIX:
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return [o for o in out if 2 <= len(o) <= 70][:3]
+
+
+def head_name(head):
+    t = strip_tags(head)
+    t = re.sub(r"^(?:No\.\s*)?\d+[.:)]?\s*", "", t)
+    name = t.split(",")[0].strip()
+    if not re.match(r"^[A-Z][\w'.\- ]+$", name) or not 2 <= len(name.split()) <= 5:
+        return None
+    return name
+
+
+def parse_espn_article(url):
+    h = fetch(url, "text")
+    title = strip_tags((re.search(r"<title>(.*?)</title>", h, re.S) or [None, ""])[1]).replace(" - ESPN", "")
+    date = (re.search(r'"datePublished":"([^"]+)', h) or [None, None])[1]
+    author = (re.search(r'"author":\{[^}]*?"name":"([^"]+)', h) or re.search(r'"byline":"([^"]+)', h) or [None, None])[1]
+    rows = []
+    for chunk in re.split(r"<h2[^>]*>", h)[1:]:
+        head, _, body = chunk.partition("</h2>")
+        name = head_name(head)
+        if not name:
+            continue
+        for m in COMP_LABEL.finditer(body):
+            label = re.sub(r"\s+", " ", m.group(1)).strip()
+            comps = split_comps(m.group(2))
+            if comps:
+                rows.append({"player": name, "label": label, "comps": comps})
+    return {"title": title, "date": date, "author": author, "url": url, "rows": rows}
+
+
+def parse_cbs_mock(url="https://www.cbssports.com/nba/draft/mock-draft/"):
+    h = fetch(url, "text")
+    upd = (re.search(r"Updated:\s*([\d/]+)", h) or [None, None])[1]
+    if upd and re.match(r"\d+/\d+/\d+$", upd):
+        mo, d, y = upd.split("/")
+        upd = f"{2000 + int(y) if len(y) == 2 else y}-{int(mo):02d}-{int(d):02d}"
+    rows = []
+    for chunk in re.split(r'om-event="Mock Draft Index\|Player Names\|', h)[1:]:
+        name = htmllib.unescape(chunk.split('"', 1)[0]).strip()
+        m = re.search(r"Pro Comparison:\s*</b>\s*(.*?)</div>", chunk.split('om-event="Mock Draft Index|Player Names|')[0], re.S)
+        if name and m:
+            comps = split_comps(m.group(1))
+            if comps:
+                rows.append({"player": name, "label": "Pro comparison", "comps": comps})
+    return {"title": "NBA mock draft", "date": upd, "author": "CBS Sports", "url": url, "rows": rows}
+
+
+def discover_comp_articles(key):
+    urls = []
+    for lg in [LG[key]] + (["nba"] if key == "cbb" else ["wnba"]):
+        try:
+            js = fetch(f"{SITE}/{lg}/news?limit=100")
+        except Exception as e:  # noqa: BLE001
+            print("  scout news", lg, e)
+            continue
+        for a in js.get("articles", []):
+            hl = (a.get("headline") or "") + " " + (a.get("description") or "")
+            href = ((a.get("links") or {}).get("web") or {}).get("href")
+            if href and "/story/" in href and re.search(r"\bcomps?\b|comparison", hl, re.I):
+                urls.append(href)
+    return urls
+
+
+def scout_comps(key):
+    prev = load(f"{key}/scout.json", {}) or {}
+    sources = {s["url"]: s for s in prev.get("sources", [])}
+    urls = list(dict.fromkeys(SCOUT_ARTICLES.get(key, []) + discover_comp_articles(key)))
+    for u, art in pmap(parse_espn_article, urls, workers=4).items():
+        if art and art["rows"]:
+            sources[u] = art
+    if key == "cbb":
+        try:
+            art = parse_cbs_mock()
+            if art["rows"]:
+                sources[art["url"]] = art
+        except Exception as e:  # noqa: BLE001
+            print("  scout cbs", e)
+    players = {}
+    for s in sorted(sources.values(), key=lambda s: s.get("date") or "", reverse=True):
+        for r in s["rows"]:
+            lst = players.setdefault(norm_name(r["player"]), [])
+            if any(x["url"] == s["url"] and x["label"] == r["label"] for x in lst):
+                continue
+            lst.append({"name": r["player"], "label": r["label"], "comps": r["comps"], "author": s.get("author"),
+                        "title": s.get("title"), "date": (s.get("date") or "")[:10], "url": s["url"]})
+    if not players:
+        raise RuntimeError("no scout comps found")
+    save(f"{key}/scout.json", {"sources": list(sources.values()), "players": players})
+    print(f"  scout {key}: {len(players)} players from {len(sources)} sources")
+
+
 # ------------------------------------------------------------------------------------------------------------- main
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -976,6 +1105,8 @@ def main():
     run("wcbb_recruits", 70, lambda: recruits("wcbb"))
     run("cbb_comps", 6, lambda: college_comps("cbb"))
     run("wcbb_comps", 6, lambda: college_comps("wcbb"))
+    run("cbb_scout", 12, lambda: scout_comps("cbb"))
+    run("wcbb_scout", 12, lambda: scout_comps("wcbb"))
     run("news", 1, news_digest)
     META["built"] = NOW.isoformat()
     save("meta.json", META)

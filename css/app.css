@@ -210,9 +210,12 @@ table.t .tm img { width: 22px; height: 22px; object-fit: contain; }
 .pc-h .line .s b { display: block; font: 700 21px/1 var(--display); }
 .pc-h .line .s span { font-size: 10.5px; color: var(--mut); text-transform: uppercase; letter-spacing: .05em; font-weight: 650; }
 @media (max-width: 760px) { .pc-h { grid-template-columns: auto 1fr; } .pc-h .line { grid-column: 1 / -1; justify-content: space-around; } }
-.pc-b { border-top: 1px solid var(--line2); padding: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 1100px) { .pc-b { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .pc-b { grid-template-columns: minmax(0, 1fr); } }
+.pc-b { border-top: 1px solid var(--line2); padding: 12px 14px 14px; }
+.pc-b > [data-pane] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 14px; }
+.pc-b > [data-pane]:last-child { margin-bottom: 0; }
+.pc-b > [data-pane="comp"], .pc-b > [data-pane="bg"], .pc-b > [data-pane="news"], .pc-b > [data-pane="notes"] { grid-template-columns: minmax(0, 1fr); max-width: 900px; }
+@media (max-width: 1100px) { .pc-b > [data-pane] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .pc-b > [data-pane] { grid-template-columns: minmax(0, 1fr); } }
 .pc-b section { min-width: 0; }
 .pc-b .wide { grid-column: 1 / -1; }
 .pc.collapsed .pc-b { display: none; }
@@ -316,7 +319,7 @@ textarea.mynotes { width: 100%; min-height: 64px; resize: vertical; border: 1px 
 .gd-k .rk { margin-left: 3px; }
 .gd-inj { flex-basis: 100%; color: var(--bad); font-size: 12px; }
 .gd-inj b { color: var(--txt); }
-.gd-list { max-height: calc(100vh - var(--toph, 98px) - 120px); overflow-y: auto; }
+.gd-list { max-height: calc(100vh / var(--z, 1) - var(--toph, 98px) - 120px); overflow-y: auto; }
 @media (max-width: 1050px) { .gd-list { max-height: none; } }
 .gd-div { padding: 3px 12px; font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); background: var(--panel2); border-bottom: 1px solid var(--line2); }
 .gd-row { border-bottom: 1px solid var(--line2); cursor: pointer; }
@@ -336,8 +339,8 @@ textarea.mynotes { width: 100%; min-height: 64px; resize: vertical; border: 1px 
 .gd-tn { display: inline-block; margin-top: 2px; font-size: 13px; background: color-mix(in srgb, var(--bad) 9%, transparent); border-radius: 6px; padding: 1px 7px; }
 .gd-tn .chip { font-size: 10.5px; padding: 0 6px; }
 .gd-one { font-size: 12.5px; color: var(--txt); opacity: .85; margin-top: 2px; line-height: 1.35; }
-.gd-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 12px 12px 64px; }
-@media (max-width: 700px) { .gd-quick { grid-template-columns: minmax(0, 1fr); padding-left: 12px; } }
+.gd-quick { display: block; padding: 4px 12px 12px 64px; }
+@media (max-width: 700px) { .gd-quick { padding-left: 12px; } }
 .gd-quick .h3 { font-size: 11px; margin: 0 0 4px; }
 .drawer { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); display: flex; justify-content: flex-end; }
 .drawer-in { width: min(980px, 96vw); height: 100%; overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line); box-shadow: -10px 0 30px rgba(0,0,0,.3); }
@@ -399,3 +402,91 @@ input.gd-pron { display: block; width: 100%; margin-top: 3px; padding: 5px 8px; 
 .gd-quick .comp { padding: 8px 10px; }
 .gd-quick .comp-l { font-size: 15px; }
 .gd-quick .comp-h img { width: 48px; height: 35px; }
+
+/* ---------- drop-down menus (header, tabs, Game Day) */
+.dd { position: relative; display: inline-flex; }
+.dd-b { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: transparent; padding: 7px 11px; border-radius: 8px; font-weight: 650; color: var(--mut); white-space: nowrap; }
+.dd-b:hover, .dd.open > .dd-b { background: var(--hover); color: var(--txt); }
+.dd-b .caret { font-size: 10px; opacity: .7; transition: transform .15s; }
+.dd.open > .dd-b .caret { transform: rotate(180deg); }
+.dd-b img { width: 18px; height: 18px; object-fit: contain; }
+.dd-m { display: none; position: fixed; z-index: 120; min-width: 230px; max-width: min(380px, 94vw); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.28); padding: 6px; }
+.dd.open > .dd-m { display: block; }
+.dd-m > a, .dd-m > button { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; color: var(--txt); font-weight: 400; }
+.dd-m > a:hover, .dd-m > button:hover { background: var(--hover); }
+.dd-m > a.on, .dd-m > button.on { background: var(--chip); }
+.dd-m > a.on b::before, .dd-m > button.on b::before { content: "● "; color: var(--acc); font-size: 10px; }
+.dd-m b { font-weight: 650; display: inline-flex; align-items: center; gap: 6px; }
+.dd-m b img { width: 18px; height: 18px; object-fit: contain; }
+.dd-m span { font-size: 11.5px; color: var(--mut); }
+.dd-h { font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--mut2); padding: 8px 10px 4px; }
+.dd-load { padding: 6px 10px; font-size: 12px; color: var(--mut); }
+.dd-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-weight: 650; }
+.dd-row .sp { flex: 1; }
+.dd-row b { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.dd-m .dd-row .btn { padding: 4px 9px; }
+.dd-m label.dd-opt { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.dd-m label.dd-opt:hover { background: var(--hover); }
+.dd-m select { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--txt); font: inherit; }
+.nav .navdd.on > .dd-b { color: var(--txt); background: var(--chip); }
+.lgdd > .dd-b { padding: 4px 6px 4px 4px; background: var(--chip); border-radius: 999px; color: var(--txt); }
+.lgpill { background: var(--acc); color: var(--acc-on); border-radius: 999px; padding: 3px 11px; font-weight: 750; font-size: 13px; letter-spacing: .02em; }
+.dd-m kbd, .dd-m .chip { font-size: 10.5px; }
+#myDD .dd-b, #toolsDD .dd-b { border: 1px solid var(--line); background: var(--panel2); font-size: 13px; padding: 6px 10px; }
+@media (max-width: 760px) { #myDD .dd-b, #toolsDD .dd-b { font-size: 0; gap: 0; } #myDD .dd-b::before { content: "★"; font-size: 14px; } #toolsDD .dd-b::before { content: "⚙"; font-size: 14px; } #myDD .caret, #toolsDD .caret { display: none; } }
+
+/* tabs that hold a drop-down (team A / team B on a matchup) */
+.tabs .dd-b { border-radius: 0; padding: 10px 12px; border-bottom: 3px solid transparent; margin-bottom: -1px; background: none !important; }
+.tabs .dd-b.cur { color: var(--txt); border-bottom-color: var(--acc); }
+.tabs .dd.change .dd-m { min-width: 280px; }
+.tabs .dd.change .dd-m label { display: block; font-size: 12px; color: var(--mut); padding: 4px 6px; font-weight: 650; }
+
+/* ---------- focus mode */
+.focusx { display: none; position: fixed; right: 12px; bottom: 12px; z-index: 90; border: 1px solid var(--line); background: var(--panel); color: var(--txt); border-radius: 999px; padding: 7px 14px; font-weight: 650; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+html.focus .focusx { display: block; }
+html.focus .top, html.focus .foot { display: none; }
+html.focus .mh { display: none; }
+html.focus .mh + .tabs { margin-top: 0; }
+
+/* ---------- tabs inside cards (player card, Game Day quick notes, info dock) */
+.ptabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 2px 0 10px; }
+.ptabs button { border: 1px solid var(--line); background: var(--panel); color: var(--mut); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 650; }
+.ptabs button:hover { color: var(--txt); }
+.ptabs button.on { background: var(--acc); border-color: transparent; color: var(--acc-on); }
+.ptabs button .n { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+[data-pane][hidden] { display: none !important; }
+@media print { [data-pane][hidden] { display: block !important; } .ptabs { display: none; } }
+
+/* Game Day info dock: one tabbed panel for live + pregame notes */
+.gd-dock { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 8px 12px 10px; margin-bottom: 12px; }
+.gd-dock > .ptabs { margin: 0 0 8px; align-items: center; }
+.gd-dock > .ptabs .sp { flex: 1; }
+.gd-dock .gd-pre-all { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.gd-dock .gd-pre-all > .card { box-shadow: none; }
+.gd-dock .gd-one-card { max-width: 980px; }
+.gd-dock.min > :not(.ptabs) { display: none !important; }
+.gd-dock.min > .ptabs { margin: 0; }
+.gd-livepanel.flat { border: 0; box-shadow: none; padding: 0; background: none; }
+.gd-leaders { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.gd-leaders table td { padding: 3px 6px; }
+.gd-thead { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; background: var(--panel2); }
+.gd-thead .ptabs { margin: 0; }
+.gd-thead .ptabs button { padding: 2px 9px; font-size: 11.5px; }
+.gd-team > [data-pane] { flex-basis: 100%; }
+.gd-cols.only-a { grid-template-columns: minmax(0, 1fr); } .gd-cols.only-a #gdB { display: none; }
+.gd-cols.only-b { grid-template-columns: minmax(0, 1fr); } .gd-cols.only-b #gdA { display: none; }
+.gd-quick .ptabs { grid-column: 1 / -1; margin-bottom: 2px; }
+.gd-quick > [data-pane] { grid-column: 1 / -1; }
+.gd-quick .qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.scout { border-left: 3px solid var(--acc); padding: 4px 0 4px 10px; margin-bottom: 10px; }
+.scout .comp-l { margin-bottom: 2px; }
+.g-side.one { grid-template-columns: minmax(0, 1fr); }
+[data-sec][hidden] { display: none !important; }
+@media print { [data-sec][hidden] { display: block !important; } }
+.gd-kps { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.gd-team > .ptabs { flex-basis: 100%; margin: 0 0 4px; }
+.gd-team > .ptabs button { padding: 2px 9px; font-size: 11.5px; }
+.gd-az { display: inline-flex; gap: 4px; }
+.gd-quick .ptabs { margin-bottom: 8px; }
+.gd-quick .row .btn { flex: none; }
+@media (max-width: 760px) { .gd-az { display: none; } }
