@@ -30,18 +30,23 @@ permissions:
   contents: write
   actions: write
 
-concurrency:
-  group: courtside-data
-  cancel-in-progress: false
-
 jobs:
-  data:
+  wait:
+    # Waiting happens outside the lock, so a manual or code-triggered rebuild never queues behind it.
     runs-on: ubuntu-latest
-    timeout-minutes: 175
+    timeout-minutes: 130
     steps:
       - name: Wait for the next refresh slot
         if: ${{ inputs.delay > 0 }}
         run: sleep $(( ${{ inputs.delay }} * 60 ))
+  data:
+    needs: wait
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    concurrency:
+      group: courtside-data
+      cancel-in-progress: false
+    steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: scripts

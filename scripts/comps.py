@@ -149,6 +149,11 @@ def ordinal_pct(p):
     return f"{n}{suf} percentile"
 
 
+def tidy(t):
+    """Fix double periods after names like 'Jr.' and stray spaces."""
+    return re.sub(r"\.\.(\s|$)", r".\1", re.sub(r"\s{2,}", " ", t))
+
+
 def explain(c, comp, cfg):
     """Headline modifier + shared-trait reasons + the key difference."""
     cp, pp = c["pct"], comp["pct"]
@@ -181,7 +186,7 @@ def explain(c, comp, cfg):
         mods.append((-d("pts") * 1.2, f"a lower-usage {cname}", f"Scores less of the offense: {val_text('pts', cf, 0, cfg['per_c'])} vs {val_text('pts', pf, 0, cfg['per_p'])}."))
     mods.sort(key=lambda x: -x[0])
     headline = mods[0][1] if mods else cname
-    diff = mods[0][2] if mods else ""
+    diff = tidy(mods[0][2]) if mods else ""
     # --- shared traits (both high, or both low), most extreme first
     shared = []
     for k, (hi, lo) in TRAITS.items():
@@ -193,7 +198,7 @@ def explain(c, comp, cfg):
         elif lo and a <= 0.2 and b <= 0.2:
             shared.append((1 - max(a, b), f"{lo}: {val_text(k, cf, 0, cfg['per_c'])} vs {val_text(k, pf, 0, cfg['per_p'])}."))
     shared.sort(key=lambda x: -x[0])
-    why = [s for _, s in shared[:3]]
+    why = [tidy(s) for _, s in shared[:3]]
     if c["ht"] and comp["ht"] and abs(hd) <= 2:
         cw, pw = c.get("wt"), comp.get("wt")
         size = lambda h, w: ht_str(h) + (f", {int(w)} lbs" if w and cw and pw else "")

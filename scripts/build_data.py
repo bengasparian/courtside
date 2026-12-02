@@ -855,7 +855,7 @@ def pro_pool(key):
         f = C.features(r["s"])
         if not f:
             continue
-        pool.append({"id": pid, "name": r["name"], "season": season_label(key, y), "team": r["team"], "pos": r["pos"], "f": f, "pct": C.pct_profile(f, pops[y]),
+        pool.append({"id": pid, "name": " ".join((r["name"] or "").split()), "season": season_label(key, y), "team": r["team"], "pos": r["pos"], "f": f, "pct": C.pct_profile(f, pops[y]),
                      "gs": gs, "career": career.get(pid, 0)})
     gss = sorted(p["gs"] for p in pool)
     for p in pool:  # how recognizable: peak level within the pool + career length
@@ -900,7 +900,7 @@ def college_comps(key):
             for x in (a.get("items") or [a]):
                 heights[str(x.get("id"))] = (C.parse_height(x.get("height")), x.get("weight"), (x.get("position") or {}).get("abbreviation"))
                 team_of[str(x.get("id"))] = tid
-    gp = lambda r: r["s"].get("gamesPlayed") or 0
+    gp = lambda r: int(r["s"].get("gamesPlayed") or 0)
     mp = lambda r: r["s"].get("avgMinutes") or 0
     pops = {"cur": C.Pop([f for f in (C.features(r["s"]) for r in cur if gp(r) >= 3 and mp(r) >= 10) if f]),
             "prev": C.Pop([f for f in (C.features(r["s"]) for r in prev if gp(r) >= 10 and mp(r) >= 10) if f])}
